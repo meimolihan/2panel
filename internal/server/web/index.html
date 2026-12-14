@@ -20,6 +20,12 @@
   } catch (e) {
     document.documentElement.setAttribute('data-theme', 'dark');
   }
+  try {
+    var l = localStorage.getItem('lang');
+    document.documentElement.setAttribute('data-lang', (l === 'en-US' || l === 'zh-CN') ? l : 'zh-CN');
+  } catch (e) {
+    document.documentElement.setAttribute('data-lang', 'zh-CN');
+  }
 })();
 </script>
 <style>
@@ -2774,10 +2780,72 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   border-radius: 9px; color: var(--text-secondary);
 }
 .lang-toggle:hover { color: var(--primary); }
-.lang-toggle span { pointer-events: none; }
+.lang-toggle svg { width: 16px; height: 16px; display: block; pointer-events: none; }
 [data-theme="light"] .lang-toggle {
   background: linear-gradient(180deg, #ffffff, #f0f2f5);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+
+/* ===== 语言切换：双图标（中 / EN）叠放 ===== */
+/* 两个图标绝对定位叠在同一个按钮里，用 data-lang 决定谁可见。
+   图标 fill 走 currentColor，暗色主题下不会变成黑底黑图。
+
+   过渡（v2 · 平滑版）：
+     · 不用整圈翻转 —— 汉字倒转很生硬，改为垂直方向的位移 + 缩放；
+     · 旧图标立即加速离场（cubic-bezier(.4,0,1,1)），新图标延迟 70ms
+       再减速就位（cubic-bezier(.16,1,.3,1)），错峰避免中途双影重；
+     · 位移方向按图标区分，使两个图标在切换过程中同向运动、互不交叉；
+     · 叠加 blur(5px) 形成景深与运动模糊，边缘切换不再突兀。 */
+.lang-toggle { position: relative; overflow: hidden; }
+.lang-toggle .icon-zh,
+.lang-toggle .icon-en {
+  position: absolute; top: 50%; left: 50%;
+  width: 16px; height: 16px; margin: 0;
+  opacity: 1;
+  transform: translate(-50%, -50%) translateY(0) scale(1);
+  filter: blur(0);
+  transition:
+    opacity .3s cubic-bezier(.4, 0, .2, 1),
+    transform .42s cubic-bezier(.16, 1, .3, 1),
+    filter .3s cubic-bezier(.4, 0, .2, 1);
+  will-change: transform, opacity, filter;
+  pointer-events: none;
+}
+/* —— 中文态：「中」在位，「En」在下方待命 —— */
+:root:not([data-lang="en-US"]) .lang-toggle .icon-zh {
+  opacity: 1;
+  transform: translate(-50%, -50%) translateY(0) scale(1);
+  filter: blur(0);
+  transition-delay: .07s, .07s, .07s;
+}
+:root:not([data-lang="en-US"]) .lang-toggle .icon-en {
+  opacity: 0;
+  transform: translate(-50%, -50%) translateY(8px) scale(.82);
+  filter: blur(5px);
+  transition-delay: 0s, 0s, 0s;
+  transition-timing-function: cubic-bezier(.4, 0, 1, 1), cubic-bezier(.4, 0, 1, 1), cubic-bezier(.4, 0, 1, 1);
+}
+/* —— 英文态：「En」在位，「中」在上方待命 —— */
+:root[data-lang="en-US"] .lang-toggle .icon-en {
+  opacity: 1;
+  transform: translate(-50%, -50%) translateY(0) scale(1);
+  filter: blur(0);
+  transition-delay: .07s, .07s, .07s;
+}
+:root[data-lang="en-US"] .lang-toggle .icon-zh {
+  opacity: 0;
+  transform: translate(-50%, -50%) translateY(-8px) scale(.82);
+  filter: blur(5px);
+  transition-delay: 0s, 0s, 0s;
+  transition-timing-function: cubic-bezier(.4, 0, 1, 1), cubic-bezier(.4, 0, 1, 1), cubic-bezier(.4, 0, 1, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lang-toggle .icon-zh,
+  .lang-toggle .icon-en {
+    transition: none !important;
+    transition-delay: 0s !important;
+  }
 }
 
 /* ===== 移动端适配补完（全屏弹窗恢复直角 / 容器留白加宽） ===== */
@@ -2915,6 +2983,27 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   color: var(--text); font-size: 13px;
 }
 .pwa-tip-text { flex: 1; min-width: 0; }
+/* ===== 密码/用户名输入框：焦点环只由外层 .pwd-wrap 表达 =====
+   .pwd-wrap 本身就是"输入框外壳"（边框 + 底色 + 圆角 + 聚焦光环），
+   内层 <input> 只是承载文字的裸输入框。
+   但全局样式给所有 input 强加了自身的底色 / 8px 圆角 / 内凹阴影，
+   聚焦时还会再叠一圈 focus-ring 光环与 outline，
+   于是外壳里浮出第二个"圆角矩形"（登录页用户名框没有眼睛按钮遮挡，最明显），
+   明亮模式下表现为一个多余的直角 / 圆角矩形 + 双层光环。
+   这里把内层 input 的自身视觉全部清空，
+   父级 .pwd-wrap:focus-within 的阴影 / 边框 / 圆角保持不变。 */
+.pwd-wrap input {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+.pwd-wrap input:focus,
+.pwd-wrap input:focus-visible {
+  box-shadow: none !important;
+  outline: none !important;
+  border-color: transparent !important;
+}
 </style>
 
 <script>
@@ -3270,6 +3359,8 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   "例如：监控配置文件变化": "e.g. watch config file changes",
   "https://example.com/api/ping": "https://example.com/api/ping",
   "切换语言": "Switch language",
+  "切换到中文": "Switch to Chinese",
+  "切换到英文": "Switch to English",
   "语言": "Language",
   "2Panel - 计划任务管理工具": "2Panel - Scheduled task manager",
   "共 {n} 条 · 第 {p}/{t} 页": "Total {n} · Page {p}/{t}",
@@ -3368,7 +3459,10 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
     var el = document.getElementById('langLabel');
     if (el) el.textContent = LANG === 'en-US' ? 'EN' : '\u4e2d';
     var b = document.getElementById('langToggle');
-    if (b) { b.title = t('\u5207\u6362\u8bed\u8a00'); b.setAttribute('aria-label', t('\u5207\u6362\u8bed\u8a00')); }
+    if (b) {
+      var lab = (LANG === 'en-US') ? t('\u5207\u6362\u5230\u4e2d\u6587') : t('\u5207\u6362\u5230\u82f1\u6587');
+      b.title = lab; b.setAttribute('aria-label', lab);
+    }
   };
   window.toggleLang = function () {
     window.setI18nLang(LANG === 'en-US' ? 'zh-CN' : 'en-US');
@@ -3539,7 +3633,7 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
       <svg class="icon-sun" viewBox="0 0 512 512" fill="none" stroke="currentColor" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"><path d="M256 48v48M256 416v48M403.08 108.92l-33.94 33.94M142.86 369.14l-33.94 33.94M464 256h-48M96 256H48M403.08 403.08l-33.94-33.94M142.86 142.86l-33.94-33.94"></path><circle cx="256" cy="256" r="80"></circle></svg>
       <svg class="icon-moon" viewBox="0 0 512 512" fill="none" stroke="currentColor" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"><path d="M160 136c0-30.62 4.51-61.61 16-88C99.57 81.27 48 159.32 48 248c0 119.29 96.71 216 216 216 88.68 0 166.73-51.57 200-128-26.39 11.49-57.38 16-88 16-119.29 0-216-96.71-216-216z"></path></svg>
     </button>
-    <button class="btn lang-toggle" id="langToggle" onclick="toggleLang()" title="切换语言" aria-label="切换语言"><span id="langLabel">中</span></button>
+    <button class="btn lang-toggle" id="langToggle" onclick="toggleLang()" title="切换语言" aria-label="切换语言"><svg class="icon-zh" viewBox="0 0 1024 1024" fill="currentColor" aria-hidden="true"><path d="M555.231787 330.203429v-107.997284h-68.202727v108.038827H263.433935v273.457531H487.02906v210.976899h68.202727V603.70431h224.21827V330.203429H555.231787z m-68.202727 209.074952h-157.337694v-144.605675h157.335888v144.605675z m226.131053 0H555.195662v-144.605675h157.962645v144.605675z"></path><path d="M0.000903 921.600181V102.398013C0.000903 45.843575 45.846285 0 102.398916 0h819.200362c56.545407 0 102.398013 45.843575 102.398013 102.398013v819.202168c0 56.554438-45.854413 102.398013-102.398013 102.398013H102.398916C45.846285 1024 0.000903 978.154618 0.000903 921.600181z m947.194265 0V102.398013c0-14.139061-11.465861-25.595891-25.59589-25.595891H102.398916c-14.139061 0-25.594085 11.45683-25.594084 25.595891v819.202168c0 14.137255 11.455024 25.595891 25.594084 25.59589h819.200362c14.131836 0 25.595891-11.458636 25.59589-25.59589z"></path></svg><svg class="icon-en" viewBox="0 0 1024 1024" fill="currentColor" aria-hidden="true"><path d="M229.248 704V337.504h271.744v61.984h-197.76v81.28h184v61.76h-184v99.712h204.768V704h-278.72z m550.496 0h-70.24v-135.488c0-28.672-1.504-47.232-4.48-55.648a39.04 39.04 0 0 0-14.656-19.616 41.792 41.792 0 0 0-24.384-7.008c-12.16 0-23.04 3.328-32.736 10.016-9.664 6.656-16.32 15.488-19.872 26.496-3.584 11.008-5.376 31.36-5.376 60.992V704h-70.24v-265.504h65.248v39.008c23.168-30.016 52.32-44.992 87.488-44.992 15.52 0 29.664 2.784 42.496 8.352 12.832 5.6 22.56 12.704 29.12 21.376 6.592 8.672 11.2 18.496 13.76 29.504 2.56 11.008 3.872 26.752 3.872 47.264V704z"></path><path d="M160 144a32 32 0 0 0-32 32V864a32 32 0 0 0 32 32h688a32 32 0 0 0 32-32V176a32 32 0 0 0-32-32H160z m0-64h688a96 96 0 0 1 96 96V864a96 96 0 0 1-96 96H160a96 96 0 0 1-96-96V176a96 96 0 0 1 96-96z"></path></svg></button>
     <div class="user-menu" id="userMenu" style="display:none">
       <button class="user-avatar" onclick="toggleUserMenu(event)" title="账户" data-i18n-title="账户" aria-label="账户" data-i18n-aria="账户">
         <svg viewBox="0 0 1024 1024" width="20" height="20" fill="currentColor"><path d="M512 447.223c-88.224 0-160-71.776-160-160s71.776-160 160-160c88.225 0 160 71.776 160 160s-71.775 160-160 160z m0-256c-52.935 0-96 43.065-96 96s43.065 96 96 96 96-43.065 96-96-43.065-96-96-96zM454.901 870.594c-96.594 0-184.933-3.802-231.263-49.955C203.308 800.386 193 774.164 193 742.701c0-31.629 10.247-62.812 30.457-92.686 17.978-26.573 42.908-50.741 74.098-71.833C359.256 536.46 437.418 512.53 512 512.53c74.55 0 152.55 23.943 214.002 65.691 31.05 21.094 55.861 45.273 73.746 71.867C819.822 679.937 830 711.096 830 742.701c0 31.552-10.317 57.827-30.664 78.097-50.714 50.521-151.822 50.128-258.88 49.723a7395.45 7395.45 0 0 0-56.914-0.001c-9.605 0.037-19.163 0.074-28.641 0.074zM512 806.447c9.567 0 19.149 0.037 28.701 0.073 49.52 0.191 96.284 0.37 135.808-4.396 38.418-4.633 64.546-13.604 77.659-26.668 5.079-5.06 11.832-13.96 11.832-32.755 0-38.089-27.688-78.744-75.963-111.54C638.933 596.442 574.04 576.53 512 576.53c-126.309 0-255 83.862-255 166.171 0 18.675 6.738 27.547 11.807 32.596 32.045 31.922 128.975 31.55 214.491 31.224 9.556-0.037 19.139-0.074 28.702-0.074z"></path></svg>
