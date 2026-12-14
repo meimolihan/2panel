@@ -2759,6 +2759,133 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   border-bottom-color:transparent!important}
 .tab:active{transform:scale(.97)}
 @media(prefers-reduced-motion:reduce){.tab{transition:none}.tab:active{transform:none}}
+
+/* ======================================================================
+   UI 修复（追加层 6）：弹窗圆角去重 + 密码框聚焦反馈收敛
+   ----------------------------------------------------------------------
+   1) 弹窗圆角去重（明亮模式可见，暗色模式因同色而不明显）
+      现象：「备份还原 / 推送通知 / 版本更新」等弹窗，顶部左右角出现
+            两层嵌套的圆角（外层是弹窗容器圆角、内层是标题栏圆角），
+            底部左右角则多出一块没被圆角裁掉的直角。
+      根因：玻璃层把容器 .modal 设为 14px 圆角，但容器 overflow: visible，
+            而 .modal-head 自带 18px 圆角、.modal-foot 是直角矩形，
+            子元素与容器圆角不同心、也不被容器裁剪，于是各自露出一圈边角。
+      处理：容器裁剪溢出子元素（overflow:hidden），标题栏/底部栏圆角改为
+            跟随容器（--modal-radius 变量），四角恢复为唯一一组同心圆角。
+   2) 密码输入框聚焦阴影收敛
+      现象：.pwd-wrap 内的 input 聚焦时自带一圈描边 + 光晕，
+            与父容器 .pwd-wrap:focus-within 的聚焦反馈叠加，出现双层聚焦框。
+      处理：内层 input 聚焦时清掉自身描边与光晕，
+            只保留父级 .pwd-wrap 的聚焦反馈（描边 + 光晕）。
+   ====================================================================== */
+
+/* 弹窗圆角：容器 / 标题栏 / 底部栏共用同一组圆角，并裁剪溢出内容 */
+.modal { --modal-radius: 14px; border-radius: var(--modal-radius) !important; overflow: hidden; }
+.modal-head { border-radius: var(--modal-radius) var(--modal-radius) 0 0; }
+.modal-foot { border-radius: 0 0 var(--modal-radius) var(--modal-radius); }
+
+/* .pwd-wrap 内层输入框聚焦时不再自带描边与光晕（父容器聚焦反馈保留） */
+.pwd-wrap input:focus {
+  border-color: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+/* ======================================================================
+   UI 修复（追加层 7）：版本更新弹窗补齐标题图标
+   ----------------------------------------------------------------------
+   现象：「版本更新」弹窗标题栏左上角没有图标，与「备份还原 / 推送通知 /
+         修改密码」不一致；用户下拉菜单里的「版本更新」本身是有图标的。
+   处理：标题补上 .modal-icon 包裹的 refresh-cw 循环箭头图标（与下拉菜单
+         同一枚图形），并让标题栏 h3 以 inline-flex + gap 排版，
+         图标与文字垂直居中对齐。
+   ====================================================================== */
+#updateMask .modal-head h3 { display: inline-flex; align-items: center; gap: 8px; }
+
+/* ======================================================================
+   UI 优化（追加层 8）：全站一致性收敛
+   ----------------------------------------------------------------------
+   1) 弹窗标题统一：所有 .modal-head / .dialog-head 的 h3 用 inline-flex + gap 8px，
+      图标与文字垂直居中（取代此前只针对 backupMask / pwd-modal 的零散写法）。
+   2) 统一确认框 .dialog-box 材质对齐 .modal：圆角 14px、--card-grad 渐变底、
+      --fx-line 描边、--fx-glow-v 霓虹外发光，头尾栏同步为 --fx-panel2。
+      此前它游离在玻璃拟态层之外，暗色主题下几乎隐形。
+   3) 顶栏 .header 去掉 14px 顶部圆角：它是全宽吸顶栏，圆角会在页面最顶
+      两角露出背景缺口。
+   4) 表单型输入框高度统一 37px：.pwd-wrap 内层 input 取 35px，加上 wrap 上下
+      1px 描边后总高同样是 37px，与普通表单框齐平（工具栏内搜索框保持 34px，
+      与同行的 34px 按钮配对；规格行内紧凑控件保持 32px）。
+   5) 表头左右内边距统一 12px（.card > table 曾被单独收紧成 9px，与弹窗表格不一致）；
+      label 下边距统一 6px；.hint 全局统一 12px 次要色（此前仅 .form-row 内生效）。
+   6) 关闭按钮 ✕ 改为 28x28 圆角方块图标按钮 + hover 反馈，与 .eye / .theme-toggle
+      这类图标按钮形态一致。
+   7) 亮色主题语义色对比度提升到 WCAG AA（>= 4.5:1），暗色主题不受影响。
+   ====================================================================== */
+
+:root { --modal-radius: 14px; }
+
+/* 1) 弹窗标题：统一 inline-flex 排版，图标与文字居中 */
+.modal-head h3, .dialog-head h3 {
+  display: inline-flex; align-items: center; gap: 8px;
+}
+
+/* 2) 统一确认框：材质与 .modal 对齐 */
+.dialog-box {
+  border-radius: var(--modal-radius);
+  background-image: var(--card-grad) !important;
+  background-color: transparent !important;
+  border: 1px solid var(--fx-line) !important;
+  box-shadow: var(--fx-glow-v) !important;
+}
+.dialog-head { background: var(--fx-panel2) !important; border-bottom-color: var(--fx-line) !important; }
+.dialog-foot { background: var(--fx-panel2) !important; border-top-color: var(--fx-line) !important; }
+
+/* 3) 顶栏：去掉顶部圆角，消除页面两角的缺口 */
+.header { border-radius: 0 !important; }
+
+/* 4) 表单型输入框高度统一 37px（密码框 35px + wrap 上下描边 = 37px） */
+.login-field input,
+.form-row input[type=text],
+.form-row select,
+.dialog-field input { height: 37px; }
+.pwd-wrap input { height: 35px; }
+
+/* 5) 表头内边距 / label 间距 / hint 字号统一 */
+.card > table th, .card > table td { padding: 12px 12px; }
+.pwd-form-row label { margin-bottom: 6px; }
+.hint { font-size: 12px; color: var(--text-tertiary); margin-top: 4px; }
+
+/* 6) 关闭按钮：28x28 圆角方块图标按钮 + hover 反馈 */
+.modal-head .close, .dialog-head .close {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; padding: 0;
+  border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--text-secondary);
+  font-size: 15px; line-height: 1; cursor: pointer;
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
+}
+.modal-head .close:hover, .dialog-head .close:hover {
+  color: var(--text); background: var(--bg-input); border-color: var(--border);
+}
+[data-theme="light"] .modal-head .close:hover,
+[data-theme="light"] .dialog-head .close:hover {
+  color: var(--text); background: #eef0f4; border-color: #d6dae0;
+}
+
+/* 7) 亮色主题语义色对比度提升到 WCAG AA（>= 4.5:1） */
+:root[data-theme="light"] {
+  --fx-dim: #71658E;
+  --primary: #0C7792; --primary-hover: #0A647C;
+  --tag-info-color: #0C7792;
+  --danger: #CB226D; --success: #0B7C5A; --warning: #9C5F14;
+  --tag-error-color: #CB226D; --tag-success-color: #0B7C5A; --tag-warning-color: #9C5F14;
+}
+/* 品牌字 / 代码块 / 危险按钮在亮色下改用已达标的语义色（霓虹青 --fx-cyan 仍用于光晕） */
+[data-theme="light"] .header h1 span,
+[data-theme="light"] .header h1 span[style],
+[data-theme="light"] .login-card .login-brand h2 span { color: var(--primary) !important; }
+[data-theme="light"] .code { color: var(--primary) !important; }
+[data-theme="light"] .btn.danger { color: var(--danger) !important; }
 </style>
 </head>
 <body>
@@ -3099,7 +3226,7 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
 <div class="modal-mask" id="editMask">
   <div class="modal">
     <div class="modal-head">
-      <h3 id="editTitle">新增任务</h3>
+      <h3 id="editTitle"><span class="modal-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>新增任务</h3>
       <span class="close" onclick="closeEdit()">✕</span>
     </div>
     <div class="modal-body">
@@ -3215,7 +3342,7 @@ echo 'hello 2panel'"></textarea>
 <div class="modal-mask" id="watchEditMask">
   <div class="modal">
     <div class="modal-head">
-      <h3 id="watchEditTitle">新增监控</h3>
+      <h3 id="watchEditTitle"><span class="modal-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></span>新增监控</h3>
       <span class="close" onclick="closeWatchEdit()">✕</span>
     </div>
     <div class="modal-body">
@@ -3295,7 +3422,7 @@ echo 'hello 2panel'"></textarea>
 <div class="modal-mask" id="watchRecordMask">
   <div class="modal lg">
     <div class="modal-head">
-      <h3>文件监控执行记录：<span id="watchRecordTitle">全部</span></h3>
+      <h3><span class="modal-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span>文件监控执行记录：<span id="watchRecordTitle">全部</span></h3>
       <span class="close" onclick="closeWatchRecords()">✕</span>
     </div>
     <div class="modal-body">
@@ -3330,6 +3457,9 @@ echo 'hello 2panel'"></textarea>
         <button class="btn small" id="nextWatchRecordPageBtn" onclick="loadWatchRecords(currentWatchRecordPage+1)">下一页</button>
       </div>
     </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeWatchRecords()">关闭</button>
+    </div>
   </div>
 </div>
 
@@ -3337,7 +3467,7 @@ echo 'hello 2panel'"></textarea>
 <div class="modal-mask" id="scriptMask">
   <div class="modal lg">
     <div class="modal-head">
-      <h3 id="scriptTitle">新增脚本</h3>
+      <h3 id="scriptTitle"><span class="modal-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>新增脚本</h3>
       <span class="close" onclick="closeScript()">✕</span>
     </div>
     <div class="modal-body">
@@ -3373,7 +3503,7 @@ echo 'hello 2panel'"></textarea>
 <div class="modal-mask" id="scriptGroupMask">
   <div class="modal">
     <div class="modal-head">
-      <h3>分组管理</h3>
+      <h3><span class="modal-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg></span>分组管理</h3>
       <span class="close" onclick="closeScriptGroups()">✕</span>
     </div>
     <div class="modal-body">
@@ -3407,7 +3537,7 @@ echo 'hello 2panel'"></textarea>
 <div class="modal-mask" id="recordMask">
   <div class="modal lg">
     <div class="modal-head">
-      <h3>执行记录：<span id="recordJobName"></span></h3>
+      <h3><span class="modal-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></span>执行记录：<span id="recordJobName"></span></h3>
       <span class="close" onclick="closeRecords()">✕</span>
     </div>
     <div class="modal-body">
@@ -3442,6 +3572,9 @@ echo 'hello 2panel'"></textarea>
         <button class="btn small" id="nextRecordPageBtn" onclick="loadRecords(currentRecordPage+1)">下一页</button>
       </div>
     </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeRecords()">关闭</button>
+    </div>
   </div>
 </div>
 
@@ -3449,7 +3582,7 @@ echo 'hello 2panel'"></textarea>
 <div class="modal-mask" id="logMask">
   <div class="modal lg">
     <div class="modal-head">
-      <h3>执行日志：<span id="logTitle"></span></h3>
+      <h3><span class="modal-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span>执行日志：<span id="logTitle"></span></h3>
       <div class="modal-head-actions">
         <button class="btn small" onclick="copyLog(this)">复制日志</button>
         <span class="close" onclick="closeLog()">✕</span>
@@ -3458,6 +3591,9 @@ echo 'hello 2panel'"></textarea>
     <div class="modal-body">
       <div id="logLiveStatus" style="display:none;margin-bottom:8px;font-size:12px;color:var(--primary)">● 实时模式：自动刷新执行日志</div>
       <pre class="log-view" id="logView"></pre>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeLog()">关闭</button>
     </div>
   </div>
 </div>
@@ -3619,7 +3755,7 @@ echo 'hello 2panel'"></textarea>
 <div class="modal-mask" id="updateMask">
   <div class="modal sm">
     <div class="modal-head">
-      <h3>版本更新</h3>
+      <h3><span class="modal-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg></span>版本更新</h3>
       <span class="close" onclick="closeUpdate()">✕</span>
     </div>
     <div class="modal-body">
@@ -3640,7 +3776,7 @@ echo 'hello 2panel'"></textarea>
 <div class="dialog-mask" id="dialogMask" onclick="if(event.target===this)closeDialog()">
   <div class="dialog-box">
     <div class="dialog-head">
-      <h3 id="dialogTitle"></h3>
+      <h3><span class="modal-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></span><span id="dialogTitle"></span></h3>
       <span class="close" onclick="closeDialog()">✕</span>
     </div>
     <div class="dialog-body">
@@ -3660,7 +3796,7 @@ echo 'hello 2panel'"></textarea>
 <div class="modal-mask" id="scriptRunMask">
   <div class="modal lg">
     <div class="modal-head">
-      <h3>执行脚本：<span id="scriptRunName"></span></h3>
+      <h3><span class="modal-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg></span>执行脚本：<span id="scriptRunName"></span></h3>
       <span class="close" onclick="closeScriptRun()">✕</span>
     </div>
     <div class="modal-body">
@@ -3678,7 +3814,7 @@ echo 'hello 2panel'"></textarea>
 <div class="modal-mask" id="scriptRecordMask">
   <div class="modal lg">
     <div class="modal-head">
-      <h3>脚本执行记录</h3>
+      <h3><span class="modal-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg></span>脚本执行记录</h3>
       <span class="close" onclick="closeScriptRecords()">✕</span>
     </div>
     <div class="modal-body">
@@ -3712,6 +3848,9 @@ echo 'hello 2panel'"></textarea>
         <button class="btn small" id="prevScriptRecordPageBtn" onclick="loadScriptRecords(currentScriptRecordPage-1)">上一页</button>
         <button class="btn small" id="nextScriptRecordPageBtn" onclick="loadScriptRecords(currentScriptRecordPage+1)">下一页</button>
       </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeScriptRecords()">关闭</button>
     </div>
   </div>
 </div>
