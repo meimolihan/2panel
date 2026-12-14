@@ -6805,6 +6805,8 @@ function enterApp() {
   loadList(1);
   // 进入主界面后补显新手引导
   if (typeof window.notifyAuthedForGuide === 'function') { try { window.notifyAuthedForGuide(); } catch (e) {} }
+  // 登录后再应用深链接弹窗（未登录阶段 applyDeepLink 会跳过，避免弹窗藏在登录页背后）
+  if (typeof window.applyDeepLink === 'function') { try { window.applyDeepLink(); } catch (e) {} }
   // 页脚显示当前版本
   request('/api/version', 'POST', {})
     .then(v => {
@@ -7241,9 +7243,16 @@ const ThemeSwitch = (function () {
   function esc(s) { return String(s === undefined || s === null ? '' : s); }
 
   /* ---------------- 1) 深链接 ---------------- */
-  var LINK_MODALS = ['editMask', 'recordMask', 'logMask', 'pwdMask', 'scriptMask', 'scriptGroupMask',
-                     'scriptRunMask', 'scriptRecordMask', 'backupMask', 'dialogMask', 'updateMask',
-                     'watchEditMask', 'watchRecordMask', 'barkMask'];
+  // 仅以下弹窗支持深链接恢复：都有独立 open 函数能填充完整内容。
+  // 编辑/记录/确认框等依赖运行时数据（任务 id、确认文案），盲目 add('show') 会弹出空白窗，
+  // 不参与 URL 记录与恢复（修复：升级后首次登录弹出空白确认框）。
+  var LINK_MODAL_OPENERS = {
+    pwdMask: 'openPwd',
+    backupMask: 'openBackup',
+    barkMask: 'openBark',
+    updateMask: 'openUpdate',
+    scriptGroupMask: 'openScriptGroups'
+  };
   function deepTab() {
     var a = document.querySelector('.tab.active');
     return a ? (a.getAttribute('data-tab') || (a.id === 'tabScript' ? 'script' : a.id === 'tabWatch' ? 'watch' : 'cron')) : 'cron';
@@ -7258,9 +7267,9 @@ const ThemeSwitch = (function () {
     return '';
   }
   function deepModal() {
-    for (var i = 0; i < LINK_MODALS.length; i++) {
-      var m = document.getElementById(LINK_MODALS[i]);
-      if (m && m.classList.contains('show')) return LINK_MODALS[i];
+    for (var k in LINK_MODAL_OPENERS) {
+      var m = document.getElementById(k);
+      if (m && m.classList.contains('show')) return k;
     }
     return '';
   }
@@ -7299,15 +7308,19 @@ const ThemeSwitch = (function () {
         }
       }
       var md = p.get('m');
-      if (md && LINK_MODALS.indexOf(md) >= 0) {
-        var m = document.getElementById(md);
-        if (m) m.classList.add('show');
+      if (md && LINK_MODAL_OPENERS[md]) {
+        // 未登录时不弹（弹窗会藏在登录页背后，登录后突然冒出）；enterApp 会再次 applyDeepLink 补开
+        if (document.documentElement.getAttribute('data-authed') === '1') {
+          var fn = window[LINK_MODAL_OPENERS[md]];
+          if (typeof fn === 'function') { try { fn(); } catch (e) {} }
+        }
       }
     } catch (e) {}
   }
+  window.applyDeepLink = applyDeepLink;
   ['switchTab', 'openCreate', 'openScriptCreate', 'openScriptGroups', 'openBackup', 'openBark',
    'openUpdate', 'openPwd', 'openRecords', 'openScriptRecords', 'openWatchRecords', 'openDialog',
-   'closeDialog', 'closeBackup', 'closeBark', 'closeUpdate', 'closePwd', 'closeRecords',
+   'submitDialog', 'closeDialog', 'closeBackup', 'closeBark', 'closeUpdate', 'closePwd', 'closeRecords',
    'closeScriptRecords', 'closeWatchRecords', 'closeScriptGroups', 'flushSearch', 'flushScriptSearch',
    'flushWatchSearch', 'loadList', 'loadScriptList', 'loadWatchList'].forEach(function (n) {
     var f = window[n];
