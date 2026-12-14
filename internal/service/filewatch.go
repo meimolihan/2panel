@@ -7,12 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/2panel-dev/2panel/internal/database"
 	"github.com/2panel-dev/2panel/internal/dto"
 	"github.com/2panel-dev/2panel/internal/model"
-	"github.com/2panel-dev/2panel/internal/notify"
 	"github.com/2panel-dev/2panel/internal/repo"
 	"github.com/2panel-dev/2panel/internal/scheduler"
 )
@@ -113,21 +113,31 @@ func (u *FileWatchService) SearchWithPage(search dto.SearchCronjob) (int64, []dt
 
 func (u *FileWatchService) toInfo(watch model.FileWatch, record model.FileWatchRecord) dto.FileWatchInfo {
 	item := dto.FileWatchInfo{
-		ID:           watch.ID,
-		Name:         watch.Name,
-		Paths:        splitPathsFromForm(watch.Paths),
-		Events:       eventNamesFromForm(watch.Events),
-		Comment:      watch.Comment,
-		Executor:     watch.Executor,
-		Script:       watch.Script,
-		ScriptName:   watch.ScriptName,
-		User:         watch.User,
-		Debounce:     watch.Debounce,
-		Timeout:      watch.Timeout,
-		Status:       watch.Status,
-		Watching:     scheduler.GetRunner().IsWatchingFileWatch(watch.ID),
-		CreatedAt:    watch.CreatedAt,
-		RetainCopies: int(watch.RetainCopies),
+		ID:              watch.ID,
+		Name:            watch.Name,
+		Paths:           splitPathsFromForm(watch.Paths),
+		Events:          eventNamesFromForm(watch.Events),
+		Comment:         watch.Comment,
+		Executor:        watch.Executor,
+		Script:          watch.Script,
+		ScriptName:      watch.ScriptName,
+		User:            watch.User,
+		Debounce:        watch.Debounce,
+		Timeout:         watch.Timeout,
+		Status:          watch.Status,
+		Watching:        scheduler.GetRunner().IsWatchingFileWatch(watch.ID),
+		CreatedAt:       watch.CreatedAt,
+		RetainCopies:    int(watch.RetainCopies),
+		Recursive:       watch.Recursive,
+		IncludePatterns: watch.IncludePatterns,
+		ExcludePatterns: watch.ExcludePatterns,
+		StableSeconds:   watch.StableSeconds,
+		QueueLimit:      watch.QueueLimit,
+		IgnoreHidden:    watch.IgnoreHidden,
+		MinFileSize:     watch.MinFileSize,
+		MaxFileSize:     watch.MaxFileSize,
+		NotifyEvents:    watch.NotifyEvents,
+		NotifyChannels:  watch.NotifyChannels,
 	}
 	if record.ID != 0 {
 		item.LastRecordStatus = record.Status
@@ -177,18 +187,28 @@ func (u *FileWatchService) LoadInfo(id uint) (dto.FileWatchOperate, error) {
 		return dto.FileWatchOperate{}, err
 	}
 	return dto.FileWatchOperate{
-		ID:           watch.ID,
-		Name:         watch.Name,
-		Paths:        splitPathsFromForm(watch.Paths),
-		Events:       eventNamesFromForm(watch.Events),
-		Comment:      watch.Comment,
-		Executor:     watch.Executor,
-		Script:       watch.Script,
-		ScriptName:   watch.ScriptName,
-		User:         watch.User,
-		Debounce:     watch.Debounce,
-		Timeout:      watch.Timeout,
-		RetainCopies: int(watch.RetainCopies),
+		ID:              watch.ID,
+		Name:            watch.Name,
+		Paths:           splitPathsFromForm(watch.Paths),
+		Events:          eventNamesFromForm(watch.Events),
+		Comment:         watch.Comment,
+		Executor:        watch.Executor,
+		Script:          watch.Script,
+		ScriptName:      watch.ScriptName,
+		User:            watch.User,
+		Debounce:        watch.Debounce,
+		Timeout:         watch.Timeout,
+		RetainCopies:    int(watch.RetainCopies),
+		Recursive:       watch.Recursive,
+		IncludePatterns: watch.IncludePatterns,
+		ExcludePatterns: watch.ExcludePatterns,
+		StableSeconds:   watch.StableSeconds,
+		QueueLimit:      watch.QueueLimit,
+		IgnoreHidden:    watch.IgnoreHidden,
+		MinFileSize:     watch.MinFileSize,
+		MaxFileSize:     watch.MaxFileSize,
+		NotifyEvents:    watch.NotifyEvents,
+		NotifyChannels:  watch.NotifyChannels,
 	}, nil
 }
 
@@ -200,18 +220,28 @@ func (u *FileWatchService) Create(req dto.FileWatchOperate) error {
 		return err
 	}
 	watch := model.FileWatch{
-		Name:         req.Name,
-		Paths:        joinPaths(req.Paths),
-		Events:       strings.Join(req.Events, ","),
-		Comment:      req.Comment,
-		Executor:     req.Executor,
-		Script:       req.Script,
-		ScriptName:   req.ScriptName,
-		User:         req.User,
-		Debounce:     req.Debounce,
-		Timeout:      req.Timeout,
-		RetainCopies: uint64(req.RetainCopies),
-		Status:       model.StatusEnable,
+		Name:            req.Name,
+		Paths:           joinPaths(req.Paths),
+		Events:          strings.Join(req.Events, ","),
+		Comment:         req.Comment,
+		Executor:        req.Executor,
+		Script:          req.Script,
+		ScriptName:      req.ScriptName,
+		User:            req.User,
+		Debounce:        req.Debounce,
+		Timeout:         req.Timeout,
+		RetainCopies:    uint64(req.RetainCopies),
+		Status:          model.StatusEnable,
+		Recursive:       req.Recursive,
+		IncludePatterns: req.IncludePatterns,
+		ExcludePatterns: req.ExcludePatterns,
+		StableSeconds:   req.StableSeconds,
+		QueueLimit:      req.QueueLimit,
+		IgnoreHidden:    req.IgnoreHidden,
+		MinFileSize:     req.MinFileSize,
+		MaxFileSize:     req.MaxFileSize,
+		NotifyEvents:    req.NotifyEvents,
+		NotifyChannels:  req.NotifyChannels,
 	}
 	if err := fileWatchRepo.Create(&watch); err != nil {
 		return err
@@ -235,17 +265,27 @@ func (u *FileWatchService) Update(id uint, req dto.FileWatchOperate) error {
 	scheduler.GetRunner().StopFileWatch(id)
 
 	vars := map[string]interface{}{
-		"name":          req.Name,
-		"paths":         joinPaths(req.Paths),
-		"events":        strings.Join(req.Events, ","),
-		"comment":       req.Comment,
-		"executor":      req.Executor,
-		"script":        req.Script,
-		"script_name":   req.ScriptName,
-		"user":          req.User,
-		"debounce":      req.Debounce,
-		"timeout":       req.Timeout,
-		"retain_copies": req.RetainCopies,
+		"name":             req.Name,
+		"paths":            joinPaths(req.Paths),
+		"events":           strings.Join(req.Events, ","),
+		"comment":          req.Comment,
+		"executor":         req.Executor,
+		"script":           req.Script,
+		"script_name":      req.ScriptName,
+		"user":             req.User,
+		"debounce":         req.Debounce,
+		"timeout":          req.Timeout,
+		"retain_copies":    req.RetainCopies,
+		"recursive":        req.Recursive,
+		"include_patterns": req.IncludePatterns,
+		"exclude_patterns": req.ExcludePatterns,
+		"stable_seconds":   req.StableSeconds,
+		"queue_limit":      req.QueueLimit,
+		"ignore_hidden":    req.IgnoreHidden,
+		"min_file_size":    req.MinFileSize,
+		"max_file_size":    req.MaxFileSize,
+		"notify_events":    normalizeNotifyEvents(req.NotifyEvents),
+		"notify_channels":  req.NotifyChannels,
 	}
 	if err := fileWatchRepo.Update(id, vars); err != nil {
 		return err
@@ -260,6 +300,16 @@ func (u *FileWatchService) Update(id uint, req dto.FileWatchOperate) error {
 	watch.Debounce = req.Debounce
 	watch.Timeout = req.Timeout
 	watch.RetainCopies = uint64(req.RetainCopies)
+	watch.Recursive = req.Recursive
+	watch.IncludePatterns = req.IncludePatterns
+	watch.ExcludePatterns = req.ExcludePatterns
+	watch.StableSeconds = req.StableSeconds
+	watch.QueueLimit = req.QueueLimit
+	watch.IgnoreHidden = req.IgnoreHidden
+	watch.MinFileSize = req.MinFileSize
+	watch.MaxFileSize = req.MaxFileSize
+	watch.NotifyEvents = normalizeNotifyEvents(req.NotifyEvents)
+	watch.NotifyChannels = req.NotifyChannels
 
 	if watch.Status == model.StatusEnable {
 		if err := u.register(&watch); err != nil {
@@ -322,6 +372,11 @@ func (u *FileWatchService) register(watch *model.FileWatch) error {
 	return fileWatchRepo.Update(watch.ID, map[string]interface{}{"watcher_key": fmt.Sprintf("watch-%d", watch.ID)})
 }
 
+var watchRunLimits = struct {
+	mu     sync.Mutex
+	active map[uint]int
+}{active: make(map[uint]int)}
+
 // HandleWatch runs the task's command once for a matching file event and
 // records a FileWatchRecord with a full stdout/stderr log. Invoked by the
 // watcher loop synchronously; the execution itself runs in a goroutine.
@@ -330,36 +385,79 @@ func (u *FileWatchService) HandleWatch(watch *model.FileWatch, eventType, eventP
 	if err != nil {
 		return
 	}
-	record := model.FileWatchRecord{
-		WatchID:   watchItem.ID,
-		WatchName: watchItem.Name,
-		TaskID:    newTaskID(),
-		EventPath: eventPath,
-		EventType: eventType,
-		StartTime: time.Now(),
-		Status:    model.StatusWaiting,
+
+	limit := int(watchItem.QueueLimit)
+	if limit <= 0 {
+		limit = 4
 	}
-	if err := fileWatchRepo.CreateRecord(&record); err != nil {
+	watchRunLimits.mu.Lock()
+	if watchRunLimits.active[watchItem.ID] >= limit {
+		watchRunLimits.active[watchItem.ID]++
+		watchRunLimits.mu.Unlock()
+		record := model.FileWatchRecord{
+			WatchID:   watchItem.ID,
+			WatchName: watchItem.Name,
+			TaskID:    newTaskID(),
+			EventPath: eventPath,
+			EventType: eventType,
+			StartTime: time.Now(),
+			Status:    model.StatusUnexecut,
+			Message:   "watch queue is full",
+		}
+		_ = fileWatchRepo.CreateRecord(&record)
+		watchRunLimits.mu.Lock()
+		watchRunLimits.active[watchItem.ID]--
+		if watchRunLimits.active[watchItem.ID] <= 0 {
+			delete(watchRunLimits.active, watchItem.ID)
+		}
+		watchRunLimits.mu.Unlock()
 		return
 	}
-	logPath := filepath.Join(scheduler.GetRunner().DataDir(), "log", record.TaskID+".log")
-	logWriter, err := scheduler.NewLogWriter(logPath)
-	if err != nil {
-		fileWatchRepo.UpdateRecord(record.ID, map[string]interface{}{
-			"records": logPath, "status": model.StatusFailed, "message": err.Error(),
-		})
-		u.removeExpiredLog(watchItem)
-		return
+	watchRunLimits.active[watchItem.ID]++
+	watchRunLimits.mu.Unlock()
+	releaseSlot := func() {
+		watchRunLimits.mu.Lock()
+		watchRunLimits.active[watchItem.ID]--
+		if watchRunLimits.active[watchItem.ID] <= 0 {
+			delete(watchRunLimits.active, watchItem.ID)
+		}
+		watchRunLimits.mu.Unlock()
 	}
 
 	go func() {
+		defer releaseSlot()
+		if eventType != model.EventRemove && watchItem.StableSeconds > 0 {
+			scheduler.WaitForStableFile(eventPath, watchItem.StableSeconds)
+		}
+		record := model.FileWatchRecord{
+			WatchID:   watchItem.ID,
+			WatchName: watchItem.Name,
+			TaskID:    newTaskID(),
+			EventPath: eventPath,
+			EventType: eventType,
+			StartTime: time.Now(),
+			Status:    model.StatusWaiting,
+		}
+		if err := fileWatchRepo.CreateRecord(&record); err != nil {
+			return
+		}
+		logPath := filepath.Join(scheduler.GetRunner().DataDir(), "log", record.TaskID+".log")
+		logWriter, err := scheduler.NewLogWriter(logPath)
+		if err != nil {
+			fileWatchRepo.UpdateRecord(record.ID, map[string]interface{}{
+				"records": logPath, "status": model.StatusFailed, "message": err.Error(),
+			})
+			u.removeExpiredLog(watchItem)
+			return
+		}
+
 		defer logWriter.Close()
 		defer u.removeExpiredLog(watchItem)
 		logWriter.Logf("文件监控触发任务 [%s] %s（%s: %s）", eventType, watchItem.Name, eventType, eventPath)
 		start := time.Now()
 		runWatch := watchItem
 		u.resolveScriptContent(&runWatch)
-		err := scheduler.GetRunner().RunWatchJob(&runWatch, eventType, eventPath, logWriter)
+		err = scheduler.GetRunner().RunWatchJob(&runWatch, eventType, eventPath, logWriter)
 		interval := time.Since(start).Seconds()
 		if err != nil {
 			fileWatchRepo.UpdateRecord(record.ID, map[string]interface{}{
@@ -367,16 +465,22 @@ func (u *FileWatchService) HandleWatch(watch *model.FileWatch, eventType, eventP
 				"interval": interval,
 			})
 			logWriter.LogLevelf("错误", "任务 [%s] 执行失败，耗时 %.2fs，错误: %v", watchItem.Name, interval, err)
-			notify.Error("文件监控任务失败",
-				fmt.Sprintf("任务：%s\n事件：%s\n路径：%s\n错误：%v", watchItem.Name, eventType, eventPath, err))
+			if notifyEnabled(watchItem.NotifyEvents, "failure") {
+				notifyService.DispatchNotification("failure", "文件监控任务失败",
+					fmt.Sprintf("任务：%s\n事件：%s\n路径：%s\n错误：%v", watchItem.Name, eventType, eventPath, err),
+					fmt.Sprintf("watch:%d:%s", watchItem.ID, watchItem.Name), splitChannels(watchItem.NotifyChannels))
+			}
 			return
 		}
 		fileWatchRepo.UpdateRecord(record.ID, map[string]interface{}{
 			"records": logPath, "status": model.StatusSuccess, "message": "", "interval": interval,
 		})
 		logWriter.LogLevelf("成功", "任务 [%s] 执行成功，耗时 %.2fs", watchItem.Name, interval)
-		notify.Success("文件监控任务成功",
-			fmt.Sprintf("任务：%s\n事件：%s\n路径：%s\n耗时：%.2fs", watchItem.Name, eventType, eventPath, interval))
+		if notifyEnabled(watchItem.NotifyEvents, "success") {
+			notifyService.DispatchNotification("success", "文件监控任务成功",
+				fmt.Sprintf("任务：%s\n事件：%s\n路径：%s\n耗时：%.2fs", watchItem.Name, eventType, eventPath, interval),
+				fmt.Sprintf("watch:%d:%s", watchItem.ID, watchItem.Name), splitChannels(watchItem.NotifyChannels))
+		}
 	}()
 }
 

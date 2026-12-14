@@ -7,9 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/2panel-dev/2panel/internal/database"
@@ -217,13 +215,11 @@ func stopInstanceUsingDataDir(dataDir string) {
 	}
 	cliOK("正在停止使用数据目录 %s 的 2panel 进程: %v ...", dataDir, pids)
 	for _, pid := range pids {
-		_ = syscall.Kill(pid, syscall.SIGTERM)
+		_ = killPID(pid, false)
 	}
 	time.Sleep(time.Second)
 	for _, pid := range pids {
-		if _, err := os.Stat(filepath.Join("/proc", strconv.Itoa(pid))); err == nil {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
-		}
+		_ = killPID(pid, true)
 	}
 }
 

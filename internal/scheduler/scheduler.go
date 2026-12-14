@@ -7,10 +7,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/2panel-dev/2panel/internal/model"
@@ -215,8 +215,11 @@ func (r *Runner) Stop(taskID string) {
 	}
 }
 
-func (r *Runner) RunJob(job *model.Cronjob, record *model.JobRecord, log *LogWriter) error {
-	ctx, cancel := context.WithCancel(context.Background())
+func (r *Runner) RunJob(parent context.Context, job *model.Cronjob, record *model.JobRecord, log *LogWriter) error {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
 	r.mu.Lock()
 	r.cancel[record.TaskID] = cancel
 	r.mu.Unlock()
@@ -272,10 +275,15 @@ func (r *Runner) RunWatchJob(watch *model.FileWatch, eventType, eventPath string
 	if err := os.MkdirAll(jobDir, 0755); err != nil {
 		return err
 	}
-	scriptFile := filepath.Join(jobDir, watch.Name+ext)
+	// A unique per-run file name keeps concurrent watch triggers (or parallel
+	// policy runs) from fighting over one script file: on Windows a second
+	// WriteFile while bash still holds the first file fails with
+	// "Access is denied".
+	scriptFile := filepath.Join(jobDir, fmt.Sprintf("%s-%d%s", watch.Name, time.Now().UnixNano(), ext))
 	if err := os.WriteFile(scriptFile, []byte(script), 0755); err != nil {
 		return err
 	}
+	defer os.Remove(scriptFile)
 
 	var cmd *exec.Cmd
 	if len(watch.User) == 0 {
@@ -305,10 +313,14 @@ func (r *Runner) runShell(ctx context.Context, job *model.Cronjob, log *LogWrite
 	if err := os.MkdirAll(jobDir, 0755); err != nil {
 		return err
 	}
-	scriptFile := filepath.Join(jobDir, job.Name+ext)
+	// Per-run unique file name: parallel/queue concurrency policies may execute
+	// the same job several times at once, and on Windows a second WriteFile while
+	// the interpreter still holds the first file fails with "Access is denied".
+	scriptFile := filepath.Join(jobDir, fmt.Sprintf("%s-%d%s", job.Name, time.Now().UnixNano(), ext))
 	if err := os.WriteFile(scriptFile, []byte(script), 0755); err != nil {
 		return err
 	}
+	defer os.Remove(scriptFile)
 
 	var cmd *exec.Cmd
 	if len(job.User) == 0 {
@@ -316,23 +328,25 @@ func (r *Runner) runShell(ctx context.Context, job *model.Cronjob, log *LogWrite
 	} else {
 		cmd = exec.CommandContext(ctx, "sudo", "-u", job.User, executor, scriptFile)
 	}
+	cmd.Env = append(NonInteractiveEnv(), runtimeParamEnv(decodeRuntimeParams(job.ParamValues))...)
 	return r.exec(ctx, cmd, log)
 }
 
-func (r *Runner) runCurl(ctx context.Context, job *model.Cronjob, log *LogWriter) error {
-	urls := strings.Split(job.URL, ",")
-	for _, url := range urls {
-		url = strings.TrimSpace(url)
-		if len(url) == 0 {
-			continue
-		}
-		log.Logf("handle curl %s", url)
-		cmd := exec.CommandContext(ctx, "curl", "-sS", "-L", url)
-		if err := r.exec(ctx, cmd, log); err != nil {
-			return err
-		}
+func runtimeParamEnv(values map[string]string) []string {
+	if len(values) == 0 {
+		return nil
 	}
-	return nil
+	keys := make([]string, 0, len(values))
+	for k := range values {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]string, 0, len(keys)*2)
+	for _, k := range keys {
+		safeKey := strings.ToUpper(strings.ReplaceAll(k, "-", "_"))
+		out = append(out, "P_"+safeKey+"="+values[k], k+"="+values[k])
+	}
+	return out
 }
 
 // NonInteractiveEnv returns the current environment with TERM forced to "dumb"
@@ -363,7 +377,7 @@ func (r *Runner) exec(ctx context.Context, cmd *exec.Cmd, log *LogWriter) error 
 	if cmd.Env == nil {
 		cmd.Env = NonInteractiveEnv()
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	SetupProcessGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -378,7 +392,7 @@ func (r *Runner) exec(ctx context.Context, cmd *exec.Cmd, log *LogWriter) error 
 	case <-ctx.Done():
 		// Kill the whole process group so grandchildren (e.g. `sh` forking
 		// `sleep`) release the stdout pipe and Wait() can return.
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		KillProcessGroup(cmd)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):

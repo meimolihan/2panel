@@ -1,0 +1,607 @@
+/* 2panel A/B/C enhancement layer.
+   Appended as a separate embedded asset so the existing single-page app keeps
+   its original functions; request()/open* wrappers add advanced fields without
+   rewriting the legacy closures. */
+(function () {
+  'use strict';
+
+  var currentScriptID = 0;
+  var execPage = 1;
+
+  function h(html) {
+    var box = document.createElement('div');
+    box.innerHTML = html.trim();
+    return box.firstElementChild;
+  }
+  function q(id) { return document.getElementById(id); }
+  function val(id, fallback) {
+    var el = q(id);
+    return el ? el.value : (fallback || '');
+  }
+  function setVal(id, value) {
+    var el = q(id);
+    if (el) el.value = value == null ? '' : value;
+  }
+  function checked(id) {
+    var el = q(id);
+    return el ? !!el.checked : false;
+  }
+  function num(id) {
+    var n = parseInt(val(id) || '0', 10);
+    return isNaN(n) ? 0 : n;
+  }
+
+  function injectCSS() {
+    if (q('abcEnhanceStyle')) return;
+    var style = document.createElement('style');
+    style.id = 'abcEnhanceStyle';
+    style.textContent = [
+      '.abc-section{margin:18px 0 8px;padding-top:12px;border-top:1px solid var(--border-soft);font-weight:600;color:var(--text-secondary)}',
+      '.abc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}',
+      '@media (max-width:760px){.abc-grid{grid-template-columns:1fr}}',
+      '.abc-checks{display:flex;flex-wrap:wrap;gap:10px 14px}',
+      '.abc-mini{font-size:12px;color:var(--text-tertiary);line-height:1.6}',
+      '#panelExec .abc-trend{display:flex;align-items:flex-end;gap:4px;height:110px;padding:8px 4px}',
+      '#panelExec .abc-bar{flex:1;min-width:8px;border-radius:4px 4px 2px 2px;background:linear-gradient(180deg,var(--primary),rgba(108,191,148,.35));position:relative}',
+      '#panelExec .abc-bar.bad{background:linear-gradient(180deg,var(--danger),rgba(224,143,149,.35))}',
+      '#panelExec .abc-bar span{position:absolute;left:50%;top:-18px;transform:translateX(-50%);font-size:10px;color:var(--text-tertiary)}',
+      '#panelExec .abc-bar em{position:absolute;left:50%;bottom:-18px;transform:translateX(-50%);font-style:normal;font-size:9px;color:var(--text-tertiary)}',
+      '.abc-version-add{color:var(--success)}',
+      '.abc-version-del{color:var(--danger)}',
+      '.abc-version-keep{color:var(--text-tertiary)}',
+      '.abc-code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;white-space:pre-wrap;background:var(--bg-code);border-radius:8px;padding:10px;max-height:320px;overflow:auto}'
+    ].join('\n');
+    document.head.appendChild(style);
+  }
+
+  function injectJobAdvanced() {
+    if (q('abcJobAdvanced')) return;
+    var host = q('editMask');
+    if (!host) return;
+    var anchor = host.querySelector('.form-row .hint');
+    var block = h('<div id="abcJobAdvanced">' +
+      '<div class="abc-section">执行策略（A）</div>' +
+      '<div class="abc-grid">' +
+      '<div class="form-row"><label>失败重试次数</label><input id="abc_retryTimes" type="number" min="0" max="10"></div>' +
+      '<div class="form-row"><label>重试等待（秒）</label><input id="abc_retryInterval" type="number" min="0" max="3600"></div>' +
+      '<div class="form-row"><label>重试退避</label><select id="abc_retryBackoff"><option value="fixed">固定间隔</option><option value="exponential">指数退避</option></select></div>' +
+      '<div class="form-row"><label>并发策略</label><select id="abc_concurrency"><option value="skip">跳过（单实例）</option><option value="queue">排队</option><option value="parallel">允许并行</option><option value="replace">替换旧实例</option></select></div>' +
+      '<div class="form-row"><label>最大并行数</label><input id="abc_maxConcurrent" type="number" min="1" max="32"></div>' +
+      '<div class="form-row"><label>排队上限</label><input id="abc_queueLimit" type="number" min="0" max="100"></div>' +
+      '<div class="form-row"><label>排队超时（秒）</label><input id="abc_queueTimeout" type="number" min="0" max="86400"></div>' +
+      '<div class="form-row"><label>漏跑补偿</label><select id="abc_misfire"><option value="skip">不补跑</option><option value="latest">只补最近一次</option><option value="all">补全部（限窗口）</option></select></div>' +
+      '<div class="form-row"><label>补偿时间窗（秒）</label><input id="abc_misfireWindow" type="number" min="0" max="604800"></div>' +
+      '</div>' +
+      '<div class="abc-section">任务依赖（A）</div>' +
+      '<div class="abc-grid">' +
+      '<div class="form-row"><label>成功后执行任务 ID</label><input id="abc_onSuccess" placeholder="如 2,5"></div>' +
+      '<div class="form-row"><label>失败后执行任务 ID</label><input id="abc_onFailure" placeholder="如 7"></div>' +
+      '<div class="form-row"><label>完成后执行任务 ID</label><input id="abc_onFinish" placeholder="如 9"></div>' +
+      '</div>' +
+      '<div class="abc-section">HTTP 请求（B）</div>' +
+      '<div id="abcHttpWrap">' +
+      '<div class="abc-grid">' +
+      '<div class="form-row"><label>Method</label><select id="abc_httpMethod"><option value="">GET（默认）</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option></select></div>' +
+      '<div class="form-row"><label>期望状态码</label><input id="abc_httpExpect" placeholder="200-299 或 200,204"></div>' +
+      '</div>' +
+      '<div class="form-row"><label>Headers（每行 Key: Value）</label><textarea id="abc_httpHeaders" style="min-height:70px"></textarea></div>' +
+      '<div class="form-row"><label>Body</label><textarea id="abc_httpBody" style="min-height:70px"></textarea></div>' +
+      '<div class="form-grid"><div class="form-row"><label>响应断言</label><input id="abc_httpAssert" placeholder="contains:ok / regex:... / json:data.id=1"></div>' +
+      '<div class="form-row"><label>TLS</label><div class="abc-checks"><label><input id="abc_httpInsecure" type="checkbox"> 跳过证书校验</label></div></div></div>' +
+      '</div>' +
+      '<div class="abc-section">脚本参数 / 通知（B/C）</div>' +
+      '<div class="form-row"><label>脚本参数值 JSON</label><textarea id="abc_paramValues" placeholder=\'{"target":"/data"}\' style="min-height:64px"></textarea></div>' +
+      '<div class="abc-grid">' +
+      '<div class="form-row"><label>通知事件</label><div class="abc-checks">' +
+      '<label><input type="checkbox" class="abc_notify_event" value="success" checked> 成功</label>' +
+      '<label><input type="checkbox" class="abc_notify_event" value="failure" checked> 失败</label>' +
+      '<label><input type="checkbox" class="abc_notify_event" value="retry"> 重试</label>' +
+      '<label><input type="checkbox" class="abc_notify_event" value="recovery"> 恢复</label></div></div>' +
+      '<div class="form-row"><label>通知渠道 ID</label><input id="abc_notifyChannels" placeholder="留空=全部渠道，可用逗号分隔"></div>' +
+      '</div>' +
+      '<div class="abc-mini">重试会生成独立执行记录和独立日志；依赖任务 ID 可在列表“任务名称”旁查看。</div>' +
+      '</div>');
+    if (anchor && anchor.parentElement) {
+      anchor.parentElement.appendChild(block);
+    } else {
+      host.querySelector('.modal-body').appendChild(block);
+    }
+    var retryInput = q('f_retry');
+    if (retryInput) {
+      var row = retryInput.closest('.form-row');
+      if (row) row.querySelector('label').textContent = '失败重试次数';
+    }
+  }
+
+  function injectWatchAdvanced() {
+    if (q('abcWatchAdvanced')) return;
+    var host = q('watchEditMask');
+    if (!host) return;
+    var block = h('<div id="abcWatchAdvanced">' +
+      '<div class="abc-section">监控规则（B）</div>' +
+      '<div class="abc-grid">' +
+      '<div class="form-row"><label>递归子目录</label><div class="abc-checks"><label><input id="abc_w_recursive" type="checkbox" checked> 开启</label></div></div>' +
+      '<div class="form-row"><label>稳定等待（秒）</label><input id="abc_w_stable" type="number" min="0" max="120"></div>' +
+      '<div class="form-row"><label>并发/排队上限</label><input id="abc_w_queue" type="number" min="1" max="64"></div>' +
+      '<div class="form-row"><label>忽略隐藏文件</label><div class="abc-checks"><label><input id="abc_w_hidden" type="checkbox" checked> 忽略</label></div></div>' +
+      '<div class="form-row"><label>最小文件（字节）</label><input id="abc_w_min" type="number" min="0"></div>' +
+      '<div class="form-row"><label>最大文件（字节）</label><input id="abc_w_max" type="number" min="0"></div>' +
+      '</div>' +
+      '<div class="form-row"><label>包含 Glob（每行一条）</label><textarea id="abc_w_include" placeholder="**/*.log" style="min-height:60px"></textarea></div>' +
+      '<div class="form-row"><label>排除 Glob（每行一条）</label><textarea id="abc_w_exclude" placeholder="*.tmp / **/.git/**" style="min-height:60px"></textarea></div>' +
+      '<div class="abc-grid"><div class="form-row"><label>通知事件</label><input id="abc_w_notify" placeholder="success,failure,retry,recovery"></div>' +
+      '<div class="form-row"><label>通知渠道 ID</label><input id="abc_w_channels" placeholder="留空=全部"></div></div>' +
+      '</div>');
+    var hint = host.querySelector('.hint');
+    if (hint && hint.parentElement) hint.parentElement.appendChild(block);
+    else host.querySelector('.modal-body').appendChild(block);
+  }
+
+  function injectScriptAdvanced() {
+    if (q('abcScriptAdvanced')) return;
+    var host = q('scriptMask');
+    if (!host) return;
+    var block = h('<div id="abcScriptAdvanced">' +
+      '<div class="abc-section">参数、环境与版本（B）</div>' +
+      '<div class="form-row"><label>参数定义 JSON</label><textarea id="abc_s_params" style="min-height:86px" placeholder=\'[{"key":"target","label":"目标","type":"text","required":true,"default":"/data"}]\'></textarea></div>' +
+      '<div class="form-row"><label>环境变量 JSON（值可为密文，密码型自动加密）</label><textarea id="abc_s_env" style="min-height:70px" placeholder=\'{"API_TOKEN":"***"}\'></textarea></div>' +
+      '<div class="abc-grid">' +
+      '<div class="form-row"><label>执行器</label><input id="abc_s_executor" placeholder="bash"></div>' +
+      '<div class="form-row"><label>工作目录</label><input id="abc_s_workdir"></div>' +
+      '<div class="form-row"><label>超时（秒）</label><input id="abc_s_timeout" type="number" min="0"></div>' +
+      '<div class="form-row"><label>修改说明</label><input id="abc_s_note" placeholder="生成版本快照时的说明"></div>' +
+      '</div>' +
+      '<div class="abc-grid"><div class="form-row"><label>通知事件</label><input id="abc_s_notify" placeholder="success,failure,retry,recovery"></div>' +
+      '<div class="form-row"><label>通知渠道 ID</label><input id="abc_s_channels" placeholder="留空=全部"></div></div>' +
+      '<div class="abc-checks"><button type="button" class="btn small" id="abc_s_versions">版本历史 / Diff / 回滚</button></div>' +
+      '</div>');
+    host.querySelector('.modal-body').appendChild(block);
+    q('abc_s_versions').addEventListener('click', function () { openScriptVersions(); });
+  }
+
+  function injectNotifyPolicy() {
+    if (q('abcNotifyPolicy')) return;
+    var body = q('barkMask') && q('barkMask').querySelector('.modal-body');
+    if (!body) return;
+    body.appendChild(h('<div id="abcNotifyPolicy">' +
+      '<div class="abc-section">多渠道与策略（C）</div>' +
+      '<div class="form-row"><label>通知渠道 JSON</label><textarea id="abc_n_channels" style="min-height:110px" placeholder=\'[{"id":"bark","name":"Bark","type":"bark","enabled":true},{"id":"webhook","name":"通用 Webhook","type":"webhook","enabled":false,"url":"https://..."}]\'></textarea></div>' +
+      '<div class="abc-grid">' +
+      '<div class="form-row"><label>静默开始 HH:MM</label><input id="abc_n_start" placeholder="22:00"></div>' +
+      '<div class="form-row"><label>静默结束 HH:MM</label><input id="abc_n_end" placeholder="07:00"></div>' +
+      '<div class="form-row"><label>失败聚合阈值</label><input id="abc_n_threshold" type="number" min="1" max="20"></div>' +
+      '<div class="form-row"><label>聚合窗口（秒）</label><input id="abc_n_window" type="number" min="30" max="86400"></div>' +
+      '<div class="form-row"><label>通知重试次数</label><input id="abc_n_retries" type="number" min="0" max="5"></div>' +
+      '<div class="form-row"><label>静默时段策略</label><div class="abc-checks"><label><input id="abc_n_silence" type="checkbox"> 启用静默</label><label><input id="abc_n_urgent" type="checkbox" checked> 静默仍发失败</label></div></div>' +
+      '<div class="form-row"><label>事件开关</label><div class="abc-checks"><label><input id="abc_n_retry" type="checkbox" checked> 重试</label><label><input id="abc_n_recovery" type="checkbox" checked> 恢复</label></div></div>' +
+      '</div>' +
+      '<div class="abc-checks"><button type="button" class="btn small" id="abc_n_test">测试所选渠道</button></div>' +
+      '</div>'));
+    q('abc_n_test').addEventListener('click', testNotifyChannels);
+  }
+
+  function injectVersionModal() {
+    if (q('abcVersionMask')) return;
+    document.body.appendChild(h('<div class="modal-mask" id="abcVersionMask">' +
+      '<div class="modal lg"><div class="modal-head"><h3>脚本版本历史</h3><span class="close" onclick="closeAbcVersions()">✕</span></div>' +
+      '<div class="modal-body"><div class="abc-grid">' +
+      '<div><div class="abc-section">版本列表</div><div id="abc_versionList" class="abc-code"></div></div>' +
+      '<div><div class="abc-section">Diff</div><div class="abc-grid">' +
+      '<div class="form-row"><label>从版本</label><input id="abc_diff_from" type="number" min="1"></div>' +
+      '<div class="form-row"><label>到版本</label><input id="abc_diff_to" type="number" min="1"></div></div>' +
+      '<button class="btn small" onclick="loadAbcDiff()">对比</button><div id="abc_diffView" class="abc-code" style="margin-top:8px"></div></div>' +
+      '</div></div><div class="modal-foot"><button class="btn" onclick="closeAbcVersions()">关闭</button></div></div></div>'));
+  }
+
+  function injectExecPanel() {
+    if (q('panelExec')) return;
+    var tabs = document.querySelector('.tabs');
+    if (tabs) {
+      tabs.appendChild(h('<button class="tab" id="tabExec" onclick="switchTab(\'exec\')" data-i18n="执行中心">执行中心</button>'));
+    }
+    var container = document.querySelector('.container');
+    if (!container) return;
+    container.appendChild(h('<div id="panelExec" style="display:none">' +
+      '<div class="stats">' +
+      '<div class="stat-card"><div><div class="stat-value" id="abc_run">-</div><div class="stat-label">运行中 / 排队</div></div></div>' +
+      '<div class="stat-card"><div><div class="stat-value" id="abc_today">-</div><div class="stat-label">今日成功 / 失败</div></div></div>' +
+      '<div class="stat-card"><div><div class="stat-value" id="abc_p95">-</div><div class="stat-label">今日 P95 耗时</div></div></div>' +
+      '</div>' +
+      '<div class="card"><div class="abc-section" style="margin-top:0">14 日趋势</div><div class="abc-trend" id="abc_trend"></div>' +
+      '<div class="toolbar" style="margin-top:24px">' +
+      '<input id="abc_ex_info" placeholder="任务名 / 消息 / TaskID"><select id="abc_ex_kind"><option value="">全部类型</option><option value="cronjob">计划任务</option><option value="filewatch">文件监控</option><option value="script">脚本</option></select>' +
+      '<select id="abc_ex_status"><option value="">全部状态</option><option value="success">成功</option><option value="failed">失败</option><option value="waiting">等待中</option><option value="running">执行中</option><option value="unexecuted">未执行</option></select>' +
+      '<select id="abc_ex_trigger"><option value="">全部触发</option><option value="cron">计划</option><option value="manual">手动</option><option value="dependency">依赖</option><option value="misfire">漏跑</option></select>' +
+      '<div class="spacer"></div><button class="btn" onclick="loadExecCenter()">刷新</button></div>' +
+      '<table><thead><tr><th>类型</th><th>任务</th><th>触发</th><th>尝试</th><th>状态</th><th>开始时间</th><th>耗时</th><th>消息</th><th>操作</th></tr></thead><tbody id="abc_execBody"></tbody></table>' +
+      '<div class="abc-section">日志检索</div><div class="toolbar"><input id="abc_log_query" placeholder="关键字"><button class="btn" onclick="searchExecLogs()">搜索</button></div>' +
+      '<div id="abc_logHits" class="abc-code" style="margin-top:8px"></div>' +
+      '</div></div>'));
+  }
+
+  function collectJobAdvanced() {
+    var notifyEvents = [].slice.call(document.querySelectorAll('.abc_notify_event:checked')).map(function (x) { return x.value; }).join(',');
+    return {
+      retryTimes: num('f_retry'),
+      retryInterval: num('abc_retryInterval'),
+      retryBackoff: val('abc_retryBackoff', 'fixed'),
+      concurrencyPolicy: val('abc_concurrency', 'skip'),
+      maxConcurrent: num('abc_maxConcurrent'),
+      queueLimit: num('abc_queueLimit'),
+      queueTimeout: num('abc_queueTimeout'),
+      misfirePolicy: val('abc_misfire', 'skip'),
+      misfireWindow: num('abc_misfireWindow'),
+      onSuccess: val('abc_onSuccess').trim(),
+      onFailure: val('abc_onFailure').trim(),
+      onFinish: val('abc_onFinish').trim(),
+      method: val('abc_httpMethod'),
+      headers: val('abc_httpHeaders'),
+      body: val('abc_httpBody'),
+      expectStatus: val('abc_httpExpect').trim(),
+      assert: val('abc_httpAssert').trim(),
+      insecure: checked('abc_httpInsecure'),
+      paramValues: val('abc_paramValues').trim(),
+      notifyEvents: notifyEvents,
+      notifyChannels: val('abc_notifyChannels').trim()
+    };
+  }
+
+  function fillJobAdvanced(data) {
+    setVal('abc_retryInterval', data.retryInterval || 5);
+    setVal('abc_retryBackoff', data.retryBackoff || 'fixed');
+    setVal('abc_concurrency', data.concurrencyPolicy || 'skip');
+    setVal('abc_maxConcurrent', data.maxConcurrent || 1);
+    setVal('abc_queueLimit', data.queueLimit || 8);
+    setVal('abc_queueTimeout', data.queueTimeout || 30);
+    setVal('abc_misfire', data.misfirePolicy || 'skip');
+    setVal('abc_misfireWindow', data.misfireWindow || 86400);
+    setVal('abc_onSuccess', data.onSuccess || '');
+    setVal('abc_onFailure', data.onFailure || '');
+    setVal('abc_onFinish', data.onFinish || '');
+    setVal('abc_httpMethod', (data.method || '').toUpperCase());
+    setVal('abc_httpHeaders', data.headers || '');
+    setVal('abc_httpBody', data.body || '');
+    setVal('abc_httpExpect', data.expectStatus || '');
+    setVal('abc_httpAssert', data.assert || '');
+    if (q('abc_httpInsecure')) q('abc_httpInsecure').checked = !!data.insecure;
+    setVal('abc_paramValues', data.paramValues || '');
+    setVal('abc_notifyChannels', data.notifyChannels || '');
+    var events = (data.notifyEvents || 'success,failure').split(',');
+    [].slice.call(document.querySelectorAll('.abc_notify_event')).forEach(function (box) {
+      box.checked = events.indexOf(box.value) >= 0;
+    });
+  }
+
+  function collectWatchAdvanced() {
+    return {
+      recursive: checked('abc_w_recursive'),
+      includePatterns: val('abc_w_include'),
+      excludePatterns: val('abc_w_exclude'),
+      stableSeconds: num('abc_w_stable'),
+      queueLimit: num('abc_w_queue') || 4,
+      ignoreHidden: checked('abc_w_hidden'),
+      minFileSize: num('abc_w_min'),
+      maxFileSize: num('abc_w_max'),
+      notifyEvents: val('abc_w_notify').trim(),
+      notifyChannels: val('abc_w_channels').trim()
+    };
+  }
+
+  function fillWatchAdvanced(data) {
+    if (q('abc_w_recursive')) q('abc_w_recursive').checked = data.recursive !== false;
+    setVal('abc_w_include', data.includePatterns || '');
+    setVal('abc_w_exclude', data.excludePatterns || '');
+    setVal('abc_w_stable', data.stableSeconds || 0);
+    setVal('abc_w_queue', data.queueLimit || 4);
+    if (q('abc_w_hidden')) q('abc_w_hidden').checked = data.ignoreHidden !== false;
+    setVal('abc_w_min', data.minFileSize || 0);
+    setVal('abc_w_max', data.maxFileSize || 0);
+    setVal('abc_w_notify', data.notifyEvents || 'success,failure');
+    setVal('abc_w_channels', data.notifyChannels || '');
+  }
+
+  function collectScriptAdvanced() {
+    return {
+      params: val('abc_s_params').trim(),
+      env: val('abc_s_env').trim(),
+      executor: val('abc_s_executor').trim() || 'bash',
+      workDir: val('abc_s_workdir').trim(),
+      timeout: num('abc_s_timeout'),
+      notifyEvents: val('abc_s_notify').trim(),
+      notifyChannels: val('abc_s_channels').trim(),
+      changeNote: val('abc_s_note').trim()
+    };
+  }
+
+  function fillScriptAdvanced(data) {
+    setVal('abc_s_params', data.params || '');
+    setVal('abc_s_env', data.env || '');
+    setVal('abc_s_executor', data.executor || 'bash');
+    setVal('abc_s_workdir', data.workDir || '');
+    setVal('abc_s_timeout', data.timeout || 0);
+    setVal('abc_s_notify', data.notifyEvents || 'success,failure');
+    setVal('abc_s_channels', data.notifyChannels || '');
+    setVal('abc_s_note', '');
+  }
+
+  function wrapRequest() {
+    var orig = window.request;
+    if (!orig) return;
+    window.request = async function (url, method, body) {
+      if (body && typeof body === 'object') {
+        if ((url === '/api/cronjobs' || url === '/api/cronjobs/update') && body.name && body.type) {
+          Object.assign(body, collectJobAdvanced());
+        } else if (url === '/api/scripts/create' || url === '/api/scripts/update') {
+          Object.assign(body, collectScriptAdvanced());
+        } else if (url === '/api/filewatchs' || url === '/api/filewatchs/update') {
+          Object.assign(body, collectWatchAdvanced());
+        }
+      }
+      return orig(url, method, body);
+    };
+  }
+
+  function wrapJob() {
+    var origOpen = window.openEdit;
+    window.openEdit = async function (id) {
+      await origOpen(id);
+      try {
+        var data = await window.request('/api/cronjobs/load/info', 'POST', { id: id });
+        fillJobAdvanced(data);
+      } catch (e) {}
+    };
+    var origCreate = window.openCreate;
+    window.openCreate = function () {
+      origCreate();
+      fillJobAdvanced({});
+    };
+    var origReset = window.resetForm;
+    if (origReset) {
+      window.resetForm = function () {
+        origReset();
+        fillJobAdvanced({});
+      };
+    }
+  }
+
+  function wrapScript() {
+    var origOpen = window.openScriptEdit;
+    window.openScriptEdit = async function (id) {
+      currentScriptID = id;
+      await origOpen(id);
+      try {
+        var data = await window.request('/api/scripts/load/info', 'POST', { id: id });
+        fillScriptAdvanced(data);
+      } catch (e) {}
+    };
+    var origCreate = window.openScriptCreate;
+    window.openScriptCreate = function () {
+      currentScriptID = 0;
+      origCreate();
+      fillScriptAdvanced({});
+    };
+  }
+
+  function wrapWatch() {
+    var origOpen = window.openWatchEdit;
+    window.openWatchEdit = async function (id) {
+      await origOpen(id);
+      try {
+        var data = await window.request('/api/filewatchs/load/info', 'POST', { id: id });
+        fillWatchAdvanced(data);
+      } catch (e) {}
+    };
+    var origCreate = window.openWatchCreate;
+    window.openWatchCreate = function () {
+      origCreate();
+      fillWatchAdvanced({});
+    };
+  }
+
+  function wrapTabs() {
+    var orig = window.switchTab;
+    window.switchTab = function (tab) {
+      if (tab === 'exec') {
+        q('tabCron').className = 'tab';
+        q('tabScript').className = 'tab';
+        q('tabWatch').className = 'tab';
+        q('tabExec').className = 'tab active';
+        q('panelCron').style.display = 'none';
+        q('panelScript').style.display = 'none';
+        q('panelWatch').style.display = 'none';
+        q('panelExec').style.display = 'block';
+        loadExecCenter();
+        return;
+      }
+      if (q('tabExec')) q('tabExec').className = 'tab';
+      if (q('panelExec')) q('panelExec').style.display = 'none';
+      orig(tab);
+    };
+  }
+
+  function wrapBark() {
+    var origOpen = window.openBark;
+    window.openBark = async function () {
+      await origOpen();
+      try {
+        var channels = await window.request('/api/notify/channels/load', 'POST', {});
+        setVal('abc_n_channels', JSON.stringify(channels || [], null, 2));
+        var policy = await window.request('/api/notify/policy/load', 'POST', {});
+        setVal('abc_n_start', policy.silenceStart || '22:00');
+        setVal('abc_n_end', policy.silenceEnd || '07:00');
+        setVal('abc_n_threshold', policy.failureThreshold || 1);
+        setVal('abc_n_window', policy.aggregateWindow || 300);
+        setVal('abc_n_retries', policy.retries == null ? 2 : policy.retries);
+        q('abc_n_silence').checked = !!policy.silenceEnabled;
+        q('abc_n_urgent').checked = policy.allowFailureDuringSilence !== false;
+        q('abc_n_retry').checked = policy.sendRetry !== false;
+        q('abc_n_recovery').checked = policy.sendRecovery !== false;
+      } catch (e) {}
+    };
+    var origSave = window.saveBark;
+    window.saveBark = async function () {
+      await origSave();
+      try {
+        var channels = JSON.parse(val('abc_n_channels') || '[]');
+        await window.request('/api/notify/channels/save', 'POST', channels);
+        await window.request('/api/notify/policy/save', 'POST', {
+          silenceEnabled: checked('abc_n_silence'),
+          silenceStart: val('abc_n_start'),
+          silenceEnd: val('abc_n_end'),
+          failureThreshold: num('abc_n_threshold') || 1,
+          aggregateWindow: num('abc_n_window') || 300,
+          sendRetry: checked('abc_n_retry'),
+          sendRecovery: checked('abc_n_recovery'),
+          retries: num('abc_n_retries'),
+          allowFailureDuringSilence: checked('abc_n_urgent')
+        });
+      } catch (e) {
+        window.toast && toast('通知渠道/策略保存失败：' + e.message, 'error');
+      }
+    };
+  }
+
+  window.testNotifyChannels = async function () {
+    try {
+      var channels = JSON.parse(val('abc_n_channels') || '[]');
+      await window.request('/api/notify/channels/save', 'POST', channels);
+      await window.request('/api/notify/channels/test', 'POST', { kind: 'info', title: '2Panel 渠道测试', content: '多渠道配置正常', channels: [] });
+      toast('测试通知已发送', 'success');
+    } catch (e) {
+      toast('测试失败：' + e.message, 'error');
+    }
+  };
+
+  window.openScriptVersions = async function () {
+    if (!currentScriptID) return toast('请先打开已有脚本', 'error');
+    try {
+      var items = await window.request('/api/scripts/versions', 'POST', { id: currentScriptID });
+      q('abcVersionMask').classList.add('show');
+      q('abc_versionList').innerHTML = (items || []).map(function (v) {
+        return '<div style="margin:8px 0"><b>v' + v.version + '</b> · ' + (v.createdAt || '') +
+          '<div>' + (v.changeNote || '') + '</div>' +
+          '<button class="btn small" onclick="rollbackAbcVersion(' + v.version + ')">回滚到 v' + v.version + '</button>' +
+          '<button class="btn small" onclick="setAbcDiff(' + v.version + ')">作为 Diff 终点</button></div>';
+      }).join('') || '暂无版本';
+      if (items && items.length) {
+        setVal('abc_diff_to', items[0].version);
+        setVal('abc_diff_from', items[Math.min(1, items.length - 1)].version);
+      }
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  };
+  window.closeAbcVersions = function () { q('abcVersionMask').classList.remove('show'); };
+  window.setAbcDiff = function (version) { setVal('abc_diff_to', version); };
+  window.loadAbcDiff = async function () {
+    try {
+      var diff = await window.request('/api/scripts/versions/diff', 'POST', {
+        id: currentScriptID,
+        from: num('abc_diff_from'),
+        to: num('abc_diff_to')
+      });
+      q('abc_diffView').innerHTML = (diff.lines || []).map(function (line) {
+        return '<div class="abc-version-' + line.kind + '">' + (line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' ') + ' ' + esc(line.text) + '</div>';
+      }).join('');
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  };
+  window.rollbackAbcVersion = async function (version) {
+    if (!confirm('确定回滚到 v' + version + ' 吗？会生成新的版本快照。')) return;
+    try {
+      await window.request('/api/scripts/versions/rollback', 'POST', { id: currentScriptID, version: version, changeNote: 'rollback to v' + version });
+      toast('已回滚并生成新版本', 'success');
+      window.openScriptVersions();
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  };
+
+  window.loadExecCenter = async function () {
+    try {
+      var stats = await window.request('/api/execution/stats', 'POST', {});
+      q('abc_run').textContent = (stats.running || 0) + ' / ' + (stats.queued || 0);
+      q('abc_today').textContent = (stats.todaySuccess || 0) + ' / ' + (stats.todayFailed || 0);
+      var trend = stats.trend || [];
+      if (trend.length) {
+        q('abc_p95').textContent = Math.round(trend[trend.length - 1].p95Ms || 0) + ' ms';
+        var max = Math.max.apply(null, trend.map(function (p) { return p.success + p.failed || 1; }));
+        q('abc_trend').innerHTML = trend.map(function (p) {
+          var height = Math.max(8, Math.round((p.success + p.failed) / max * 80));
+          return '<div class="abc-bar' + (p.failed > p.success ? ' bad' : '') + '" style="height:' + height + 'px"><span>' + (p.success + p.failed) + '</span><em>' + p.date.slice(5) + '</em></div>';
+        }).join('');
+      }
+      var page = await window.request('/api/execution/search', 'POST', {
+        page: 1,
+        pageSize: 20,
+        info: val('abc_ex_info'),
+        kind: val('abc_ex_kind'),
+        status: val('abc_ex_status'),
+        trigger: val('abc_ex_trigger')
+      });
+      var items = (page && page.items) || [];
+      q('abc_execBody').innerHTML = items.map(function (r) {
+        return '<tr><td>' + esc(r.kind) + '</td><td title="' + escAttr(r.taskID || '') + '">' + esc(r.name || '-') + '</td><td>' + esc(r.trigger || '-') +
+          '</td><td>' + (r.attempt || 1) + '/' + (r.maxAttempts || 1) + '</td><td>' + esc(r.status) + '</td><td>' + esc(r.startTime || '') +
+          '</td><td>' + Math.round(r.interval || 0) + ' ms</td><td title="' + escAttr(r.message || '') + '">' + esc((r.message || '').slice(0, 48)) +
+          '</td><td><button class="btn small" onclick="execLog(\'' + escAttr(r.taskID || '') + '\')">日志</button> ' +
+          '<button class="btn small" onclick="execAct(\'stop\',\'' + escAttr(r.kind) + '\',' + (r.id || 0) + ',\'' + escAttr(r.taskID || '') + '\')">停止</button> ' +
+          '<button class="btn small" onclick="execAct(\'rerun\',\'' + escAttr(r.kind) + '\',' + (r.id || 0) + ',\'' + escAttr(r.taskID || '') + '\')">重跑</button></td></tr>';
+      }).join('') || '<tr><td colspan="9">暂无执行记录</td></tr>';
+    } catch (e) {
+      toast('执行中心加载失败：' + e.message, 'error');
+    }
+  };
+
+  window.execLog = async function (taskID) {
+    if (!taskID) return;
+    try {
+      var content = await window.request('/api/execution/logs/export', 'POST', { taskID: taskID });
+      q('abc_logHits').textContent = content || '（空日志）';
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  };
+  window.execAct = async function (action, kind, id, taskID) {
+    try {
+      await window.request('/api/execution/' + action, 'POST', { kind: kind, id: id, taskID: taskID });
+      toast(action === 'stop' ? '已停止' : '已触发重跑', 'success');
+      loadExecCenter();
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  };
+  window.searchExecLogs = async function () {
+    try {
+      var hits = await window.request('/api/execution/logs/search', 'POST', { query: val('abc_log_query'), limit: 50 });
+      q('abc_logHits').innerHTML = (hits || []).map(function (hit) {
+        return '<div>[' + esc(hit.taskID) + ':' + hit.line + '] ' + esc(hit.text) + '</div>';
+      }).join('') || '没有匹配日志';
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  };
+
+  function boot() {
+    injectCSS();
+    injectJobAdvanced();
+    injectWatchAdvanced();
+    injectScriptAdvanced();
+    injectNotifyPolicy();
+    injectVersionModal();
+    injectExecPanel();
+    wrapRequest();
+    wrapJob();
+    wrapScript();
+    wrapWatch();
+    wrapTabs();
+    wrapBark();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();

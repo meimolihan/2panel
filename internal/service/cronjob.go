@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -15,10 +16,10 @@ import (
 	"github.com/2panel-dev/2panel/internal/database"
 	"github.com/2panel-dev/2panel/internal/dto"
 	"github.com/2panel-dev/2panel/internal/model"
-	"github.com/2panel-dev/2panel/internal/notify"
 	"github.com/2panel-dev/2panel/internal/repo"
 	"github.com/2panel-dev/2panel/internal/scheduler"
 	"github.com/robfig/cron/v3"
+	"gorm.io/gorm"
 )
 
 type CronjobService struct{}
@@ -71,6 +72,7 @@ func (u *CronjobService) Stats() (dto.CronjobStats, error) {
 	stats.Total = summary.Total
 	stats.Enabled = summary.Enabled
 	stats.Executing = summary.Executing
+	stats.Queued = summary.Queued
 	stats.TodaySuccess = summary.TodaySuccess
 	stats.TodayFailed = summary.TodayFailed
 	if done := stats.TodaySuccess + stats.TodayFailed; done > 0 {
@@ -85,40 +87,50 @@ func (u *CronjobService) LoadInfo(id uint) (dto.CronjobOperate, error) {
 		return dto.CronjobOperate{}, err
 	}
 	return dto.CronjobOperate{
-		ID:           cronjob.ID,
-		Name:         cronjob.Name,
-		Type:         cronjob.Type,
-		Spec:         cronjob.Spec,
-		SpecCustom:   cronjob.SpecCustom,
-		Executor:     cronjob.Executor,
-		Script:       cronjob.Script,
-		ScriptName:   cronjob.ScriptName,
-		User:         cronjob.User,
-		URL:          cronjob.URL,
-		RetryTimes:   cronjob.RetryTimes,
-		Timeout:      cronjob.Timeout,
-		RetainCopies: int(cronjob.RetainCopies),
+		ID:              cronjob.ID,
+		Name:            cronjob.Name,
+		Type:            cronjob.Type,
+		Spec:            cronjob.Spec,
+		SpecCustom:      cronjob.SpecCustom,
+		Executor:        cronjob.Executor,
+		Script:          cronjob.Script,
+		ScriptName:      cronjob.ScriptName,
+		User:            cronjob.User,
+		URL:             cronjob.URL,
+		ParamValues:     cronjob.ParamValues,
+		NotifyEvents:    cronjob.NotifyEvents,
+		RetryTimes:      cronjob.RetryTimes,
+		Timeout:         cronjob.Timeout,
+		RetainCopies:    int(cronjob.RetainCopies),
+		CronjobAdvanced: advancedFromModel(cronjob),
+		CronjobHTTP:     httpFromModel(cronjob),
 	}, nil
 }
 
 func (u *CronjobService) toInfo(cronjob model.Cronjob, record model.JobRecord) dto.CronjobInfo {
 	item := dto.CronjobInfo{
-		ID:           cronjob.ID,
-		Name:         cronjob.Name,
-		Type:         cronjob.Type,
-		Spec:         cronjob.Spec,
-		SpecCustom:   cronjob.SpecCustom,
-		Executor:     cronjob.Executor,
-		Script:       cronjob.Script,
-		ScriptName:   cronjob.ScriptName,
-		User:         cronjob.User,
-		URL:          cronjob.URL,
-		RetryTimes:   cronjob.RetryTimes,
-		Timeout:      cronjob.Timeout,
-		IsExecuting:  cronjob.IsExecuting,
-		Status:       cronjob.Status,
-		CreatedAt:    cronjob.CreatedAt,
-		RetainCopies: int(cronjob.RetainCopies),
+		ID:              cronjob.ID,
+		Name:            cronjob.Name,
+		Type:            cronjob.Type,
+		Spec:            cronjob.Spec,
+		SpecCustom:      cronjob.SpecCustom,
+		Executor:        cronjob.Executor,
+		Script:          cronjob.Script,
+		ScriptName:      cronjob.ScriptName,
+		User:            cronjob.User,
+		URL:             cronjob.URL,
+		ParamValues:     cronjob.ParamValues,
+		NotifyEvents:    cronjob.NotifyEvents,
+		RetryTimes:      cronjob.RetryTimes,
+		Timeout:         cronjob.Timeout,
+		IsExecuting:     cronjob.IsExecuting,
+		RunningCount:    cronjob.RunningCount,
+		QueuedCount:     cronjob.QueuedCount,
+		Status:          cronjob.Status,
+		CreatedAt:       cronjob.CreatedAt,
+		RetainCopies:    int(cronjob.RetainCopies),
+		CronjobAdvanced: advancedFromModel(cronjob),
+		CronjobHTTP:     httpFromModel(cronjob),
 	}
 	if record.ID != 0 {
 		item.LastRecordStatus = record.Status
@@ -217,6 +229,8 @@ func (u *CronjobService) Create(req dto.CronjobOperate) error {
 		RetainCopies: uint64(req.RetainCopies),
 		Status:       model.StatusEnable,
 	}
+	applyOperate(&cronjob, req)
+	cronjob.Status = model.StatusEnable
 
 	entryIDs, err := scheduler.GetRunner().Register(&cronjob, u.HandleJob)
 	if err != nil {
@@ -254,21 +268,20 @@ func (u *CronjobService) Update(id uint, req dto.CronjobOperate) error {
 		cronjob.EntryIDs = newEntryIDs
 	}
 
-	vars := map[string]interface{}{
-		"name":          req.Name,
-		"type":          req.Type,
-		"spec":          req.Spec,
-		"spec_custom":   req.SpecCustom,
-		"executor":      req.Executor,
-		"script":        req.Script,
-		"script_name":   req.ScriptName,
-		"user":          req.User,
-		"url":           req.URL,
-		"retry_times":   req.RetryTimes,
-		"timeout":       req.Timeout,
-		"retain_copies": req.RetainCopies,
-		"entry_ids":     cronjob.EntryIDs,
-	}
+	vars := advancedVars(req)
+	vars["name"] = req.Name
+	vars["type"] = req.Type
+	vars["spec"] = req.Spec
+	vars["spec_custom"] = req.SpecCustom
+	vars["executor"] = req.Executor
+	vars["script"] = req.Script
+	vars["script_name"] = req.ScriptName
+	vars["user"] = req.User
+	vars["url"] = req.URL
+	vars["retry_times"] = req.RetryTimes
+	vars["timeout"] = req.Timeout
+	vars["retain_copies"] = req.RetainCopies
+	vars["entry_ids"] = cronjob.EntryIDs
 	if err := cronjobRepo.Update(id, vars); err != nil {
 		return err
 	}
@@ -365,10 +378,7 @@ func (u *CronjobService) HandleOnce(id uint) error {
 	if err != nil {
 		return fmt.Errorf("cronjob not found")
 	}
-	if cronjob.IsExecuting {
-		return fmt.Errorf("the cronjob is executing, please wait")
-	}
-	go u.HandleJob(&cronjob)
+	u.Dispatch(&cronjob, model.TriggerManual, "", 0)
 	return nil
 }
 
@@ -377,6 +387,11 @@ func (u *CronjobService) HandleStop(id uint) error {
 	if err != nil {
 		return fmt.Errorf("record not found")
 	}
+	if len(record.RootTaskID) > 0 {
+		if jobRuntimes.cancel(record.RootTaskID) {
+			return nil
+		}
+	}
 	if len(record.TaskID) == 0 {
 		return nil
 	}
@@ -384,61 +399,224 @@ func (u *CronjobService) HandleStop(id uint) error {
 	return nil
 }
 
+// HandleJob is the cron entry point. Trigger is inferred as cron; dependency
+// and misfire callers should use Dispatch directly.
 func (u *CronjobService) HandleJob(cronjob *model.Cronjob) {
-	cronjobItem, err := cronjobRepo.Get(repo.WithByID(cronjob.ID))
+	u.Dispatch(cronjob, model.TriggerCron, "", 0)
+}
+
+// HandleTriggered starts a child job after its parent reaches a terminal state.
+func (u *CronjobService) HandleTriggered(cronjob *model.Cronjob, trigger, parentTaskID string) {
+	u.Dispatch(cronjob, trigger, parentTaskID, 0)
+}
+
+// Dispatch applies A2 concurrency policy, then runs the A1 retry chain.
+func (u *CronjobService) Dispatch(job *model.Cronjob, trigger, parentTaskID string, parentRecordID uint) {
+	cronjobItem, err := cronjobRepo.Get(repo.WithByID(job.ID))
 	if err != nil {
-		return
-	}
-	record, err := cronjobRepo.StartRecord(cronjobItem.ID)
-	if err != nil {
-		u.recordSkipped(cronjobItem, err)
-		return
-	}
-	logPath := filepath.Join(scheduler.GetRunner().DataDir(), "log", record.TaskID+".log")
-	logWriter, err := scheduler.NewLogWriter(logPath)
-	if err != nil {
-		cronjobRepo.EndRecord(record, model.StatusFailed, err.Error(), logPath)
-		u.removeExpiredLog(cronjobItem)
 		return
 	}
 
-	go func() {
-		defer logWriter.Close()
-		defer u.removeExpiredLog(cronjobItem)
-		logWriter.Logf("开始执行任务 [%s] %s", cronjobItem.Type, cronjobItem.Name)
-		start := time.Now()
-		runJob := cronjobItem
-		u.resolveScriptContent(&runJob)
-		err := scheduler.GetRunner().RunJob(&runJob, &record, logWriter)
-		if err != nil {
-			cronjobRepo.EndRecord(record, model.StatusFailed, err.Error(), logPath)
-			logWriter.LogLevelf("错误", "任务 [%s] 执行失败，耗时 %.2fs，错误: %v", cronjobItem.Name, time.Since(start).Seconds(), err)
-			// 失败告警通知（异步，Bark 未启用或推送失败均不影响任务本身）
-			notify.Error("计划任务失败",
-				fmt.Sprintf("任务：%s\n耗时：%.2fs\n错误：%v", cronjobItem.Name, time.Since(start).Seconds(), err))
+	policy := normalizeConcurrencyPolicy(cronjobItem.ConcurrencyPolicy)
+	if policy == model.ConcurrencyQueue {
+		if err := waitQueueSlot(cronjobItem); err != nil {
+			u.recordSkipped(cronjobItem, err, trigger, parentTaskID)
 			return
 		}
+	}
+	if policy == model.ConcurrencyReplace {
+		if latest, err := cronjobRepo.RecordFirst(cronjobItem.ID); err == nil {
+			if latest.Status == model.StatusWaiting || latest.Status == model.StatusRunning {
+				scheduler.GetRunner().Stop(latest.TaskID)
+				jobRuntimes.cancel(latest.RootTaskID)
+				// Give the old chain a moment to release before claiming.
+				time.Sleep(150 * time.Millisecond)
+			}
+		}
+	}
+
+	maxAttempts := cronjobItem.RetryTimes + 1
+	record, err := cronjobRepo.StartRecord(cronjobItem.ID, policy, cronjobItem.MaxConcurrent, model.JobRecord{
+		Trigger:      trigger,
+		ParentTaskID: parentTaskID,
+		MaxAttempts:  maxAttempts,
+		Attempt:      1,
+	})
+	if err != nil {
+		u.recordSkipped(cronjobItem, err, trigger, parentTaskID)
+		return
+	}
+	if record.RootTaskID == "" {
+		record.RootTaskID = record.TaskID
+	}
+
+	go u.executeChain(cronjobItem, record, trigger, parentTaskID, parentRecordID)
+}
+
+func (u *CronjobService) executeChain(job model.Cronjob, first model.JobRecord, trigger, parentTaskID string, parentRecordID uint) {
+	ctx, cancel := context.WithCancel(context.Background())
+	rootTaskID := first.RootTaskID
+	if rootTaskID == "" {
+		rootTaskID = first.TaskID
+	}
+	jobRuntimes.register(rootTaskID, cancel)
+	defer jobRuntimes.unregister(rootTaskID)
+	defer cronjobRepo.FinishExecution(job.ID)
+
+	finalStatus := model.StatusSuccess
+	finalMessage := ""
+	record := first
+	for attempt := uint(1); attempt <= job.RetryTimes+1; attempt++ {
+		if attempt > 1 {
+			next := model.JobRecord{
+				CronjobID:    job.ID,
+				TaskID:       newTaskID(),
+				RootTaskID:   rootTaskID,
+				ParentTaskID: parentTaskID,
+				StartTime:    time.Now(),
+				Status:       model.StatusWaiting,
+				Attempt:      attempt,
+				MaxAttempts:  job.RetryTimes + 1,
+				Trigger:      trigger,
+				Message:      fmt.Sprintf("retry attempt %d/%d", attempt, job.RetryTimes+1),
+			}
+			if err := cronjobRepo.CreateAttemptRecord(&next); err != nil {
+				finalStatus = model.StatusFailed
+				finalMessage = err.Error()
+				break
+			}
+			record = next
+		}
+
+		logPath := filepath.Join(scheduler.GetRunner().DataDir(), "log", record.TaskID+".log")
+		logWriter, err := scheduler.NewLogWriter(logPath)
+		if err != nil {
+			cronjobRepo.EndRecord(record, model.StatusFailed, err.Error(), logPath)
+			finalStatus = model.StatusFailed
+			finalMessage = err.Error()
+			break
+		}
+
+		logWriter.Logf("开始执行任务 [%s] %s（第 %d/%d 次，触发：%s）",
+			job.Type, job.Name, attempt, job.RetryTimes+1, trigger)
+		start := time.Now()
+		runJob := job
+		u.resolveScriptContent(&runJob)
+		runErr := scheduler.GetRunner().RunJob(ctx, &runJob, &record, logWriter)
+		elapsed := time.Since(start)
+		if runErr != nil {
+			cronjobRepo.EndRecord(record, model.StatusFailed, runErr.Error(), logPath)
+			logWriter.LogLevelf("错误", "任务 [%s] 第 %d 次执行失败，耗时 %.2fs，错误: %v",
+				job.Name, attempt, elapsed.Seconds(), runErr)
+			finalStatus = model.StatusFailed
+			finalMessage = runErr.Error()
+			if attempt <= job.RetryTimes {
+				delay := retryDelay(job.RetryInterval, job.RetryBackoff, attempt)
+				logWriter.LogLevelf("重试", "将在 %.0f 秒后执行第 %d 次重试", delay.Seconds(), attempt+1)
+				logWriter.Close()
+				u.notifyJob(job, "retry", fmt.Sprintf(
+					"任务：%s\n第 %d 次执行失败，%.0f 秒后重试\n错误：%v",
+					job.Name, attempt, delay.Seconds(), runErr))
+				select {
+				case <-ctx.Done():
+					cronjobRepo.EndRecord(record, model.StatusFailed, "cancelled before retry", logPath)
+					finalMessage = "cancelled before retry"
+					u.finishChain(job, finalStatus, finalMessage, rootTaskID, parentTaskID, parentRecordID)
+					return
+				case <-time.After(delay):
+				}
+				continue
+			}
+			logWriter.Close()
+			break
+		}
+
 		cronjobRepo.EndRecord(record, model.StatusSuccess, "", logPath)
-		logWriter.LogLevelf("成功", "任务 [%s] 执行成功，耗时 %.2fs", cronjobItem.Name, time.Since(start).Seconds())
-		// 成功通知（异步）
-		notify.Success("计划任务成功",
-			fmt.Sprintf("任务：%s\n耗时：%.2fs", cronjobItem.Name, time.Since(start).Seconds()))
-	}()
+		logWriter.LogLevelf("成功", "任务 [%s] 第 %d 次执行成功，耗时 %.2fs", job.Name, attempt, elapsed.Seconds())
+		logWriter.Close()
+		finalStatus = model.StatusSuccess
+		finalMessage = ""
+		break
+	}
+
+	u.finishChain(job, finalStatus, finalMessage, rootTaskID, parentTaskID, parentRecordID)
+}
+
+func (u *CronjobService) finishChain(job model.Cronjob, status, message, rootTaskID, parentTaskID string, parentRecordID uint) {
+	u.removeExpiredLog(job)
+	switch status {
+	case model.StatusSuccess:
+		u.notifyJob(job, "success", fmt.Sprintf("任务：%s\n状态：成功", job.Name))
+	case model.StatusFailed:
+		u.notifyJob(job, "failure", fmt.Sprintf("任务：%s\n状态：失败\n错误：%s", job.Name, message))
+	}
+	u.dispatchDependents(job, status, rootTaskID)
+}
+
+func (u *CronjobService) notifyJob(job model.Cronjob, kind, body string) {
+	if !notifyEnabled(job.NotifyEvents, kind) {
+		return
+	}
+	title := "计划任务通知"
+	switch kind {
+	case "success":
+		title = "计划任务成功"
+	case "recovery":
+		title = "计划任务恢复"
+	case "retry":
+		title = "计划任务准备重试"
+	case "failure":
+		title = "计划任务失败"
+	}
+	var channels []string
+	for _, item := range strings.Split(job.NotifyChannels, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			channels = append(channels, item)
+		}
+	}
+	notifyService.DispatchNotification(kind, title, body, fmt.Sprintf("cron:%d:%s", job.ID, job.Name), channels)
+}
+
+func (u *CronjobService) dispatchDependents(job model.Cronjob, status, parentTaskID string) {
+	list := job.OnFinish
+	if status == model.StatusSuccess {
+		list = strings.TrimSpace(strings.Trim(strings.TrimSpace(job.OnSuccess)+","+strings.TrimSpace(job.OnFinish), ","))
+	} else {
+		list = strings.TrimSpace(strings.Trim(strings.TrimSpace(job.OnFailure)+","+strings.TrimSpace(job.OnFinish), ","))
+	}
+	for _, id := range parseIDList(list) {
+		child, err := cronjobRepo.Get(repo.WithByID(id))
+		if err != nil || child.Status != model.StatusEnable {
+			continue
+		}
+		// Self/cycle guards are enforced at save time; still never launch self.
+		if child.ID == job.ID {
+			continue
+		}
+		u.Dispatch(&child, model.TriggerDependency, parentTaskID, 0)
+	}
 }
 
 // recordSkipped records an "unexecuted" marker when the job could not start
-// because it is already executing, and prunes the job's history.
-func (u *CronjobService) recordSkipped(cronjob model.Cronjob, cause error) {
+// because the concurrency policy rejected it, and prunes the job's history.
+func (u *CronjobService) recordSkipped(cronjob model.Cronjob, cause error, trigger, parentTaskID string) {
+	message := cause.Error()
 	if errors.Is(cause, repo.ErrJobExecuting) {
-		rec := model.JobRecord{
-			CronjobID: cronjob.ID,
-			TaskID:    newTaskID(),
-			StartTime: time.Now(),
-			Status:    model.StatusUnexecut,
-			Message:   "the cronjob is executing, please wait",
-		}
-		_ = cronjobRepo.CreateRecord(&rec)
+		message = "the cronjob is executing, please wait"
 	}
+	rec := model.JobRecord{
+		CronjobID:    cronjob.ID,
+		TaskID:       newTaskID(),
+		RootTaskID:   newTaskID(),
+		ParentTaskID: parentTaskID,
+		StartTime:    time.Now(),
+		Status:       model.StatusUnexecut,
+		Trigger:      trigger,
+		Attempt:      1,
+		MaxAttempts:  cronjob.RetryTimes + 1,
+		Message:      message,
+	}
+	_ = cronjobRepo.CreateRecord(&rec)
 	u.removeExpiredLog(cronjob)
 }
 
@@ -450,6 +628,14 @@ func (u *CronjobService) SearchRecords(search dto.SearchRecord) (int64, []dto.Re
 	if len(search.Status) != 0 {
 		opts = append(opts, repo.WithByStatus(search.Status))
 	}
+	if len(search.Trigger) != 0 {
+		opts = append(opts, func(g *gorm.DB) *gorm.DB {
+			return g.Where("trigger = ?", search.Trigger)
+		})
+	}
+	if len(search.RootTaskID) != 0 {
+		opts = append(opts, repo.WithByRootTaskID(search.RootTaskID))
+	}
 	total, records, err := cronjobRepo.PageRecords(search.Page.Page, search.Page.PageSize, opts...)
 	if err != nil {
 		return 0, nil, err
@@ -457,14 +643,18 @@ func (u *CronjobService) SearchRecords(search dto.SearchRecord) (int64, []dto.Re
 	items := make([]dto.Record, 0)
 	for _, record := range records {
 		items = append(items, dto.Record{
-			ID:        record.ID,
-			CronjobID: record.CronjobID,
-			TaskID:    record.TaskID,
-			StartTime: record.StartTime.Format("2006-01-02 15:04:05"),
-			Interval:  record.Interval,
-			Status:    record.Status,
-			Message:   record.Message,
-			CreatedAt: record.CreatedAt,
+			ID:          record.ID,
+			CronjobID:   record.CronjobID,
+			TaskID:      record.TaskID,
+			RootTaskID:  record.RootTaskID,
+			Trigger:     record.Trigger,
+			Attempt:     record.Attempt,
+			MaxAttempts: record.MaxAttempts,
+			StartTime:   record.StartTime.Format("2006-01-02 15:04:05"),
+			Interval:    record.Interval,
+			Status:      record.Status,
+			Message:     record.Message,
+			CreatedAt:   record.CreatedAt,
 		})
 	}
 	return total, items, nil
@@ -544,19 +734,23 @@ func (u *CronjobService) Export() ([]dto.CronjobOperate, error) {
 	items := make([]dto.CronjobOperate, 0)
 	for _, cronjob := range cronjobs {
 		items = append(items, dto.CronjobOperate{
-			ID:           cronjob.ID,
-			Name:         cronjob.Name,
-			Type:         cronjob.Type,
-			Spec:         cronjob.Spec,
-			SpecCustom:   cronjob.SpecCustom,
-			Executor:     cronjob.Executor,
-			Script:       cronjob.Script,
-			ScriptName:   cronjob.ScriptName,
-			User:         cronjob.User,
-			URL:          cronjob.URL,
-			RetryTimes:   cronjob.RetryTimes,
-			Timeout:      cronjob.Timeout,
-			RetainCopies: int(cronjob.RetainCopies),
+			ID:              cronjob.ID,
+			Name:            cronjob.Name,
+			Type:            cronjob.Type,
+			Spec:            cronjob.Spec,
+			SpecCustom:      cronjob.SpecCustom,
+			Executor:        cronjob.Executor,
+			Script:          cronjob.Script,
+			ScriptName:      cronjob.ScriptName,
+			User:            cronjob.User,
+			URL:             cronjob.URL,
+			ParamValues:     cronjob.ParamValues,
+			NotifyEvents:    cronjob.NotifyEvents,
+			RetryTimes:      cronjob.RetryTimes,
+			Timeout:         cronjob.Timeout,
+			RetainCopies:    int(cronjob.RetainCopies),
+			CronjobAdvanced: advancedFromModel(cronjob),
+			CronjobHTTP:     httpFromModel(cronjob),
 		})
 	}
 	return items, nil
@@ -598,14 +792,32 @@ func (u *CronjobService) ScriptOptions() ([]dto.ScriptOption, error) {
 }
 
 // resolveScriptContent fills the script content from the script library when
-// the cronjob references a library script by name.
+// the cronjob references a library script by name. Library-level environment
+// variables and parameter defaults are merged into the job's runtime values.
 func (u *CronjobService) resolveScriptContent(cronjob *model.Cronjob) {
 	if len(cronjob.ScriptName) == 0 {
 		return
 	}
-	if content := scriptService.ResolveByName(cronjob.ScriptName); len(content) != 0 {
-		cronjob.Script = content
+	script, err := scriptService.GetByName(cronjob.ScriptName)
+	if err != nil {
+		if content := scriptService.ResolveByName(cronjob.ScriptName); len(content) != 0 {
+			cronjob.Script = content
+		}
+		return
 	}
+	cronjob.Script = script.Script
+	defs, _ := parseParamDefs(script.Params)
+	values, _, err := resolveParamValues(defs, decodeParamValues(cronjob.ParamValues))
+	if err != nil {
+		// Missing required values should fail at execution with a clear message.
+		values = decodeParamValues(cronjob.ParamValues)
+	}
+	for k, v := range decodeEnvMap(script.Env) {
+		if _, ok := values[k]; !ok {
+			values[k] = v
+		}
+	}
+	cronjob.ParamValues = encodeParamValues(values)
 }
 
 // validateOperate performs server-side validation of a create/update payload.
@@ -624,8 +836,24 @@ func (u *CronjobService) validateOperate(req dto.CronjobOperate) error {
 		if len(strings.TrimSpace(req.URL)) == 0 {
 			return fmt.Errorf("the curl url is required")
 		}
+		if req.Method != "" {
+			switch strings.ToUpper(strings.TrimSpace(req.Method)) {
+			case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS":
+			default:
+				return fmt.Errorf("unsupported HTTP method: %s", req.Method)
+			}
+		}
 	default:
 		return fmt.Errorf("unsupported cronjob type: %s", req.Type)
+	}
+	if req.RetryBackoff != "" && normalizeRetryBackoff(req.RetryBackoff) != strings.ToLower(strings.TrimSpace(req.RetryBackoff)) {
+		return fmt.Errorf("unsupported retry backoff: %s", req.RetryBackoff)
+	}
+	if normalizeConcurrencyPolicy(req.ConcurrencyPolicy) == model.ConcurrencyParallel && req.MaxConcurrent > 32 {
+		return fmt.Errorf("max concurrent cannot exceed 32")
+	}
+	if err := validateDependencies(req); err != nil {
+		return err
 	}
 	return u.validateSpec(req.Spec)
 }
@@ -655,7 +883,11 @@ func (u *CronjobService) validateSpec(spec string) error {
 // otherwise block the job forever, and in-flight records would stay "waiting".
 // Callers are responsible for stopping the scheduler first (ResetEntries).
 func RestoreCronjobs() {
-	database.DB.Model(&model.Cronjob{}).Where("is_executing = ?", true).Update("is_executing", false)
+	database.DB.Model(&model.Cronjob{}).Updates(map[string]interface{}{
+		"is_executing":  false,
+		"running_count": 0,
+		"queued_count":  0,
+	})
 	database.DB.Model(&model.JobRecord{}).Where("status = ?", model.StatusWaiting).
 		Updates(map[string]interface{}{"status": model.StatusFailed, "message": "interrupted by service restart"})
 
@@ -674,5 +906,31 @@ func RestoreCronjobs() {
 			continue
 		}
 		_ = cronjobRepo.Update(cronjob.ID, map[string]interface{}{"entry_ids": entryIDs})
+		go cronjobSvc.CatchUpMissed(cronjob)
+	}
+}
+
+// CatchUpMissed implements A3. It reconstructs due-times that occurred while
+// the process was down and applies the configured misfire policy.
+func (u *CronjobService) CatchUpMissed(job model.Cronjob) {
+	policy := normalizeMisfirePolicy(job.MisfirePolicy)
+	if policy == model.MisfireSkip {
+		return
+	}
+	records, err := cronjobRepo.ListRecordsLimit(1, repo.WithByCronjobID(job.ID))
+	var last time.Time
+	if err == nil && len(records) > 0 {
+		last = records[0].StartTime
+	}
+	dues := missedRunTimes(job, time.Now(), last)
+	if len(dues) == 0 {
+		return
+	}
+	if policy == model.MisfireLatest {
+		dues = dues[len(dues)-1:]
+	}
+	for range dues {
+		clone := job
+		u.Dispatch(&clone, model.TriggerMisfire, "", 0)
 	}
 }

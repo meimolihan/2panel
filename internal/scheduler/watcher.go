@@ -75,7 +75,7 @@ func (m *WatchManager) Start(watch *model.FileWatch, handle func(*model.FileWatc
 
 	var retry []string
 	for _, p := range entry.roots {
-		if err := watcher.Add(p); err != nil {
+		if err := addWatchPath(watcher, watch.Recursive, p); err != nil {
 			log.Printf("filewatch [%s] add path %s failed: %v", watch.Name, p, err)
 			retry = append(retry, p)
 		}
@@ -160,6 +160,16 @@ func (e *watchEntry) loop(handle func(*model.FileWatch, string, string)) {
 			if eventType == "" {
 				continue
 			}
+			if !pathAllowed(e.watch, ev.Name) {
+				continue
+			}
+			// A newly created directory in a recursive watch must be registered
+			// so files created below it start producing events too.
+			if eventType == model.EventCreate && e.watch.Recursive {
+				if info, err := os.Stat(ev.Name); err == nil && info.IsDir() {
+					_ = addWatchPath(e.watcher, true, ev.Name)
+				}
+			}
 			// apply per-path debounce so a burst of events for the same file
 			// (e.g. a busy log being written) collapses into a single run,
 			// while distinct files still trigger independently.
@@ -239,7 +249,7 @@ func retryAdd(e *watchEntry, paths []string) {
 		}
 		missing := false
 		for _, p := range paths {
-			if err := e.watcher.Add(p); err != nil {
+			if err := addWatchPath(e.watcher, e.watch.Recursive, p); err != nil {
 				missing = true
 			}
 		}

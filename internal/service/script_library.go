@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -10,13 +11,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/2panel-dev/2panel/internal/database"
 	"github.com/2panel-dev/2panel/internal/dto"
 	"github.com/2panel-dev/2panel/internal/model"
-	"github.com/2panel-dev/2panel/internal/notify"
 	"github.com/2panel-dev/2panel/internal/repo"
 	"github.com/2panel-dev/2panel/internal/scheduler"
 )
@@ -62,13 +61,20 @@ func (u *ScriptService) SearchWithPage(search dto.ScriptSearch) (int64, []dto.Sc
 	for _, script := range scripts {
 		groupList, groupBelong := parseScriptGroups(script.Groups, groupMap)
 		items = append(items, dto.ScriptInfo{
-			ID:          script.ID,
-			Name:        script.Name,
-			Description: script.Description,
-			Script:      script.Script,
-			GroupList:   groupList,
-			GroupBelong: groupBelong,
-			CreatedAt:   script.CreatedAt,
+			ID:           script.ID,
+			Name:         script.Name,
+			Description:  script.Description,
+			Script:       script.Script,
+			GroupList:    groupList,
+			GroupBelong:  groupBelong,
+			CreatedAt:    script.CreatedAt,
+			Params:       script.Params,
+			Env:          redactEnvJSON(script.Env),
+			Executor:     script.Executor,
+			WorkDir:      script.WorkDir,
+			Timeout:      script.Timeout,
+			NotifyEvents: script.NotifyEvents,
+			Version:      script.Version,
 		})
 	}
 	return total, items, nil
@@ -80,11 +86,18 @@ func (u *ScriptService) LoadInfo(id uint) (dto.ScriptOperate, error) {
 		return dto.ScriptOperate{}, err
 	}
 	return dto.ScriptOperate{
-		ID:          script.ID,
-		Name:        script.Name,
-		Description: script.Description,
-		Script:      script.Script,
-		Groups:      script.Groups,
+		ID:           script.ID,
+		Name:         script.Name,
+		Description:  script.Description,
+		Script:       script.Script,
+		Groups:       script.Groups,
+		Params:       script.Params,
+		Env:          redactEnvJSON(script.Env),
+		Executor:     script.Executor,
+		WorkDir:      script.WorkDir,
+		Timeout:      script.Timeout,
+		NotifyEvents: script.NotifyEvents,
+		Version:      script.Version,
 	}, nil
 }
 
@@ -96,13 +109,33 @@ func (u *ScriptService) Create(req dto.ScriptOperate) error {
 	if _, err := scriptLibraryRepo.Get(repo.WithByName(name)); err == nil {
 		return fmt.Errorf("the script name already exists")
 	}
-	script := model.ScriptLibrary{
-		Name:        name,
-		Description: strings.TrimSpace(req.Description),
-		Script:      req.Script,
-		Groups:      normalizeScriptGroups(req.Groups),
+	params, err := normalizeParamDefs(req.Params)
+	if err != nil {
+		return err
 	}
-	return scriptLibraryRepo.Create(&script)
+	env, err := parseEnvMap(req.Env)
+	if err != nil {
+		return err
+	}
+	envJSON := encodeEnvMap(env)
+	script := model.ScriptLibrary{
+		Name:           name,
+		Description:    strings.TrimSpace(req.Description),
+		Script:         req.Script,
+		Groups:         normalizeScriptGroups(req.Groups),
+		Params:         params,
+		Env:            envJSON,
+		Executor:       defaultString(req.Executor, "bash"),
+		WorkDir:        strings.TrimSpace(req.WorkDir),
+		Timeout:        req.Timeout,
+		NotifyEvents:   normalizeNotifyEvents(req.NotifyEvents),
+		NotifyChannels: req.NotifyChannels,
+		Version:        0,
+	}
+	if err := scriptLibraryRepo.Create(&script); err != nil {
+		return err
+	}
+	return snapshotScriptVersion(script, strings.TrimSpace(req.ChangeNote))
 }
 
 func (u *ScriptService) Update(req dto.ScriptOperate) error {
@@ -117,12 +150,44 @@ func (u *ScriptService) Update(req dto.ScriptOperate) error {
 	if existing, err := scriptLibraryRepo.Get(repo.WithByName(name)); err == nil && existing.ID != script.ID {
 		return fmt.Errorf("the script name already exists")
 	}
-	return scriptLibraryRepo.Update(script.ID, map[string]interface{}{
-		"name":        name,
-		"description": strings.TrimSpace(req.Description),
-		"script":      req.Script,
-		"groups":      normalizeScriptGroups(req.Groups),
-	})
+	params, err := normalizeParamDefs(req.Params)
+	if err != nil {
+		return err
+	}
+	env, err := parseEnvMap(req.Env)
+	if err != nil {
+		return err
+	}
+	env = preserveMaskedSecrets(env, decodeEnvMap(script.Env))
+	envJSON := encodeEnvMap(env)
+	vars := map[string]interface{}{
+		"name":            name,
+		"description":     strings.TrimSpace(req.Description),
+		"script":          req.Script,
+		"groups":          normalizeScriptGroups(req.Groups),
+		"params":          params,
+		"env":             envJSON,
+		"executor":        defaultString(req.Executor, "bash"),
+		"work_dir":        strings.TrimSpace(req.WorkDir),
+		"timeout":         req.Timeout,
+		"notify_events":   normalizeNotifyEvents(req.NotifyEvents),
+		"notify_channels": req.NotifyChannels,
+	}
+	if err := scriptLibraryRepo.Update(script.ID, vars); err != nil {
+		return err
+	}
+	script.Name = name
+	script.Description = strings.TrimSpace(req.Description)
+	script.Script = req.Script
+	script.Groups = normalizeScriptGroups(req.Groups)
+	script.Params = params
+	script.Env = envJSON
+	script.Executor = defaultString(req.Executor, "bash")
+	script.WorkDir = strings.TrimSpace(req.WorkDir)
+	script.Timeout = req.Timeout
+	script.NotifyEvents = normalizeNotifyEvents(req.NotifyEvents)
+	script.NotifyChannels = req.NotifyChannels
+	return snapshotScriptVersion(script, strings.TrimSpace(req.ChangeNote))
 }
 
 func (u *ScriptService) Delete(ids []uint) error {
@@ -185,9 +250,14 @@ func (u *ScriptService) ResolveByName(name string) string {
 	return script.Script
 }
 
+// GetByName returns the full library row for dependency/runtime resolution.
+func (u *ScriptService) GetByName(name string) (model.ScriptLibrary, error) {
+	return scriptLibraryRepo.Get(repo.WithByName(name))
+}
+
 // Run executes a library script once (the "install" action). It returns the
 // task ID used by the frontend to poll the live output.
-func (u *ScriptService) Run(id uint) (string, error) {
+func (u *ScriptService) Run(id uint, params map[string]string) (string, error) {
 	script, err := scriptLibraryRepo.Get(repo.WithByID(id))
 	if err != nil {
 		return "", fmt.Errorf("script not found")
@@ -195,14 +265,25 @@ func (u *ScriptService) Run(id uint) (string, error) {
 	if len(strings.TrimSpace(script.Script)) == 0 {
 		return "", fmt.Errorf("the script content is empty")
 	}
+	defs, err := parseParamDefs(script.Params)
+	if err != nil {
+		return "", err
+	}
+	values, redacted, err := resolveParamValues(defs, params)
+	if err != nil {
+		return "", err
+	}
+	snapshot, _ := json.Marshal(redacted)
 
 	taskID := newTaskID()
 	record := model.ScriptRecord{
-		TaskID:     taskID,
-		ScriptID:   id,
-		ScriptName: script.Name,
-		StartTime:  time.Now(),
-		Status:     model.StatusWaiting,
+		TaskID:        taskID,
+		ScriptID:      id,
+		ScriptName:    script.Name,
+		StartTime:     time.Now(),
+		Status:        model.StatusWaiting,
+		ParamSnapshot: string(snapshot),
+		ScriptVersion: script.Version,
 	}
 	if err := scriptRecordRepo.Create(&record); err != nil {
 		return "", err
@@ -220,9 +301,13 @@ func (u *ScriptService) Run(id uint) (string, error) {
 			"status":  model.StatusRunning,
 			"records": logPath,
 		})
-		logWriter.Logf("开始执行脚本 [%s]", record.ScriptName)
+		logWriter.Logf("开始执行脚本 [%s] v%d", record.ScriptName, script.Version)
+		if len(redacted) > 0 {
+			raw, _ := json.Marshal(redacted)
+			logWriter.Logf("参数：%s", string(raw))
+		}
 		start := time.Now()
-		err := u.runScript(taskID, script.Script, logWriter)
+		err := u.runScript(taskID, script, values, logWriter)
 		vars := map[string]interface{}{
 			"records":  logPath,
 			"task_id":  taskID,
@@ -232,13 +317,19 @@ func (u *ScriptService) Run(id uint) (string, error) {
 			vars["status"] = model.StatusFailed
 			vars["message"] = err.Error()
 			logWriter.LogLevelf("错误", "脚本 [%s] 执行失败，耗时 %.2fs，错误: %v", record.ScriptName, time.Since(start).Seconds(), err)
-			notify.Error("脚本执行失败",
-				fmt.Sprintf("脚本：%s\n耗时：%.2fs\n错误：%v", record.ScriptName, time.Since(start).Seconds(), err))
+			if notifyEnabled(script.NotifyEvents, "failure") {
+				notifyService.DispatchNotification("failure", "脚本执行失败",
+					fmt.Sprintf("脚本：%s\n耗时：%.2fs\n错误：%v", record.ScriptName, time.Since(start).Seconds(), err),
+					fmt.Sprintf("script:%d:%s", script.ID, script.Name), splitChannels(script.NotifyChannels))
+			}
 		} else {
 			vars["status"] = model.StatusSuccess
 			logWriter.LogLevelf("成功", "脚本 [%s] 执行成功，耗时 %.2fs", record.ScriptName, time.Since(start).Seconds())
-			notify.Success("脚本执行成功",
-				fmt.Sprintf("脚本：%s\n耗时：%.2fs", record.ScriptName, time.Since(start).Seconds()))
+			if notifyEnabled(script.NotifyEvents, "success") {
+				notifyService.DispatchNotification("success", "脚本执行成功",
+					fmt.Sprintf("脚本：%s\n耗时：%.2fs", record.ScriptName, time.Since(start).Seconds()),
+					fmt.Sprintf("script:%d:%s", script.ID, script.Name), splitChannels(script.NotifyChannels))
+			}
 		}
 		_ = scriptRecordRepo.Update(record.ID, vars)
 		pruneScriptRecords()
@@ -265,17 +356,24 @@ func pruneScriptRecords() {
 	}
 }
 
-func (u *ScriptService) runScript(taskID, script string, log *scheduler.LogWriter) error {
+func (u *ScriptService) runScript(taskID string, script model.ScriptLibrary, params map[string]string, log *scheduler.LogWriter) error {
 	jobDir := filepath.Join(scheduler.GetRunner().DataDir(), "task", "script-run", taskID)
 	if err := os.MkdirAll(jobDir, 0755); err != nil {
 		return err
 	}
-	scriptFile := filepath.Join(jobDir, taskID+".sh")
-	if err := os.WriteFile(scriptFile, []byte(script), 0755); err != nil {
+	ext := ".sh"
+	if strings.HasPrefix(script.Executor, "python") {
+		ext = ".py"
+	}
+	scriptFile := filepath.Join(jobDir, taskID+ext)
+	if err := os.WriteFile(scriptFile, []byte(script.Script), 0755); err != nil {
 		return err
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
+	if script.Timeout > 0 {
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(script.Timeout)*time.Second)
+	}
 	scriptRunner.mu.Lock()
 	scriptRunner.cancel[taskID] = cancel
 	scriptRunner.mu.Unlock()
@@ -287,7 +385,11 @@ func (u *ScriptService) runScript(taskID, script string, log *scheduler.LogWrite
 		_ = os.RemoveAll(jobDir)
 	}()
 
-	cmd := exec.CommandContext(ctx, "bash", scriptFile)
+	executor := defaultString(script.Executor, "bash")
+	cmd := exec.CommandContext(ctx, executor, scriptFile)
+	if dir := strings.TrimSpace(script.WorkDir); dir != "" {
+		cmd.Dir = dir
+	}
 	cmd.Stdout = log
 	cmd.Stderr = log
 	// Scripts run non-interactively by the scheduler: a single newline on stdin
@@ -295,8 +397,9 @@ func (u *ScriptService) runScript(taskID, script string, log *scheduler.LogWrite
 	// finish with exit code 0, and TERM=xterm allows terminal tools such as clear
 	// to run without "TERM environment variable not set." errors.
 	cmd.Stdin = strings.NewReader("\n")
-	cmd.Env = scheduler.NonInteractiveEnv()
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Env = append(scheduler.NonInteractiveEnv(), paramEnv(params)...)
+	cmd.Env = append(cmd.Env, decodeEnvSlice(script.Env)...)
+	scheduler.SetupProcessGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -311,13 +414,18 @@ func (u *ScriptService) runScript(taskID, script string, log *scheduler.LogWrite
 	case <-ctx.Done():
 		// Kill the whole process group so grandchildren release the output
 		// pipe and Wait() can return.
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		scheduler.KillProcessGroup(cmd)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
 		}
 		return ctx.Err()
 	}
+}
+
+func decodeEnvSlice(raw string) []string {
+	values := decodeEnvMap(raw)
+	return paramEnv(values)
 }
 
 // StopRun cancels a running script task by its task ID.
@@ -351,14 +459,16 @@ func (u *ScriptService) SearchRunRecords(search dto.ScriptRecordSearch) (int64, 
 	items := make([]dto.ScriptRecord, 0)
 	for _, record := range records {
 		items = append(items, dto.ScriptRecord{
-			ID:         record.ID,
-			ScriptID:   record.ScriptID,
-			ScriptName: record.ScriptName,
-			TaskID:     record.TaskID,
-			StartTime:  record.StartTime.Format("2006-01-02 15:04:05"),
-			Interval:   record.Interval,
-			Status:     record.Status,
-			Message:    record.Message,
+			ID:            record.ID,
+			ScriptID:      record.ScriptID,
+			ScriptName:    record.ScriptName,
+			TaskID:        record.TaskID,
+			StartTime:     record.StartTime.Format("2006-01-02 15:04:05"),
+			Interval:      record.Interval,
+			Status:        record.Status,
+			Message:       record.Message,
+			ParamSnapshot: record.ParamSnapshot,
+			ScriptVersion: record.ScriptVersion,
 		})
 	}
 	return total, items, nil

@@ -14,6 +14,18 @@ type ScriptOperate struct {
 	Description string `json:"description"`
 	Script      string `json:"script"`
 	Groups      string `json:"groups"`
+
+	Params         string `json:"params"`
+	Env            string `json:"env"`
+	Executor       string `json:"executor"`
+	WorkDir        string `json:"workDir"`
+	Timeout        uint   `json:"timeout"`
+	NotifyEvents   string `json:"notifyEvents"`
+	NotifyChannels string `json:"notifyChannels"`
+	ChangeNote     string `json:"changeNote"`
+	// Version is output-only: filled by LoadInfo so edit dialogs can show the
+	// current script version before a new snapshot is taken on save.
+	Version uint `json:"version"`
 }
 
 type ScriptInfo struct {
@@ -24,10 +36,22 @@ type ScriptInfo struct {
 	GroupList   []uint    `json:"groupList"`
 	GroupBelong []string  `json:"groupBelong"`
 	CreatedAt   time.Time `json:"createdAt"`
+
+	Params       string `json:"params"`
+	Env          string `json:"env"`
+	Executor     string `json:"executor"`
+	WorkDir      string `json:"workDir"`
+	Timeout      uint   `json:"timeout"`
+	NotifyEvents string `json:"notifyEvents"`
+	Version      uint   `json:"version"`
 }
 
 type ScriptRunReq struct {
-	ID uint `json:"id"`
+	ID     uint              `json:"id"`
+	Params map[string]string `json:"params"`
+	// ValuesOverride is accepted by cronjob integrations and holds encrypted
+	// or plain parameter values resolved at execution time.
+	ValuesOverride string `json:"valuesOverride"`
 }
 
 type ScriptRunStopReq struct {
@@ -54,6 +78,9 @@ type ScriptRecord struct {
 	Interval   float64 `json:"interval"`
 	Status     string  `json:"status"`
 	Message    string  `json:"message"`
+
+	ParamSnapshot string `json:"paramSnapshot"`
+	ScriptVersion uint   `json:"scriptVersion"`
 }
 
 type ScriptLog struct {

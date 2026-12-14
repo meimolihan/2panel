@@ -9,9 +9,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// ErrJobExecuting is returned by StartRecord when the cronjob is already
-// running, so a manual trigger and a scheduled tick can never double-run it.
+// ErrJobExecuting is returned by StartRecord when the concurrency policy does
+// not accept another run right now.
 var ErrJobExecuting = errors.New("cronjob is executing")
+var ErrQueueFull = errors.New("cronjob queue is full")
 
 // maxPageSize caps the number of rows a single page may request.
 const maxPageSize = 200
@@ -222,6 +223,7 @@ type StatsSummary struct {
 	Total        int64
 	Enabled      int64
 	Executing    int64
+	Queued       int64
 	TodaySuccess int64
 	TodayFailed  int64
 }
@@ -235,7 +237,8 @@ func (u *CronjobRepo) Stats(start time.Time) (StatsSummary, error) {
 	err := database.DB.Model(&model.Cronjob{}).
 		Select(`COUNT(*) AS total,
 			COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS enabled,
-			COALESCE(SUM(CASE WHEN is_executing = ? THEN 1 ELSE 0 END), 0) AS executing`,
+			COALESCE(SUM(CASE WHEN is_executing = ? THEN 1 ELSE 0 END), 0) AS executing,
+			COALESCE(SUM(queued_count), 0) AS queued`,
 			model.StatusEnable, true).
 		Scan(&summary).Error
 	if err != nil {
@@ -286,32 +289,106 @@ func WithByTaskID(taskID string) DBOption {
 	}
 }
 
-// StartRecord atomically marks the cronjob as executing and creates its
-// waiting record. The single UPDATE guards against a manual trigger and a
-// scheduled tick both starting the job; the loser gets ErrJobExecuting.
-func (u *CronjobRepo) StartRecord(cronjobID uint) (model.JobRecord, error) {
+func WithByRootTaskID(taskID string) DBOption {
+	return func(g *gorm.DB) *gorm.DB {
+		return g.Where("root_task_id = ?", taskID)
+	}
+}
+
+// IsBusy reports whether at least one execution slot is currently claimed.
+func (u *CronjobRepo) IsBusy(cronjobID uint) (bool, error) {
+	var cronjob model.Cronjob
+	if err := database.DB.Select("id, is_executing, running_count").
+		Where("id = ?", cronjobID).First(&cronjob).Error; err != nil {
+		return false, err
+	}
+	return cronjob.IsExecuting || cronjob.RunningCount > 0, nil
+}
+
+// StartRecord claims a concurrency slot and creates the first attempt record.
+// policy is one of model.ConcurrencySkip/Queue/Parallel/Replace; maxConcurrent
+// only applies to Parallel and defaults to one.
+func (u *CronjobRepo) StartRecord(cronjobID uint, policy string, maxConcurrent uint, seed model.JobRecord) (model.JobRecord, error) {
 	var record model.JobRecord
 	err := database.DB.Transaction(func(tx *gorm.DB) error {
-		res := tx.Model(&model.Cronjob{}).
-			Where("id = ? AND is_executing = ?", cronjobID, false).
-			Update("is_executing", true)
-		if res.Error != nil {
-			return res.Error
+		var cronjob model.Cronjob
+		if err := tx.Where("id = ?", cronjobID).First(&cronjob).Error; err != nil {
+			return err
 		}
-		if res.RowsAffected == 0 {
+		if policy == model.ConcurrencyParallel {
+			limit := maxConcurrent
+			if limit == 0 {
+				limit = 1
+			}
+			if cronjob.RunningCount >= limit {
+				return ErrJobExecuting
+			}
+		} else if cronjob.IsExecuting || cronjob.RunningCount > 0 {
 			return ErrJobExecuting
 		}
-		record = model.JobRecord{
-			CronjobID: cronjobID,
-			TaskID:    newTaskID(),
-			StartTime: now(),
-			Status:    model.StatusWaiting,
+		if err := tx.Model(&model.Cronjob{}).Where("id = ?", cronjobID).
+			Updates(map[string]interface{}{
+				"is_executing":  true,
+				"running_count": cronjob.RunningCount + 1,
+			}).Error; err != nil {
+			return err
 		}
+		if seed.TaskID == "" {
+			seed.TaskID = newTaskID()
+		}
+		if seed.StartTime.IsZero() {
+			seed.StartTime = now()
+		}
+		if seed.Status == "" {
+			seed.Status = model.StatusWaiting
+		}
+		if seed.Attempt == 0 {
+			seed.Attempt = 1
+		}
+		if seed.MaxAttempts == 0 {
+			seed.MaxAttempts = 1
+		}
+		if seed.RootTaskID == "" {
+			seed.RootTaskID = seed.TaskID
+		}
+		seed.CronjobID = cronjobID
+		record = seed
 		return tx.Create(&record).Error
 	})
 	return record, err
 }
 
+// CreateAttemptRecord stores a follow-up retry attempt after the concurrency
+// slot has already been claimed by StartRecord.
+func (u *CronjobRepo) CreateAttemptRecord(record *model.JobRecord) error {
+	return database.DB.Create(record).Error
+}
+
+// FinishExecution releases the concurrency slot claimed by StartRecord.
+func (u *CronjobRepo) FinishExecution(cronjobID uint) {
+	_ = database.DB.Model(&model.Cronjob{}).
+		Where("id = ?", cronjobID).
+		Updates(map[string]interface{}{
+			"running_count": gorm.Expr("CASE WHEN running_count > 0 THEN running_count - 1 ELSE 0 END"),
+		}).Error
+	_ = database.DB.Exec(`UPDATE cronjobs
+		SET is_executing = CASE WHEN running_count > 0 THEN 1 ELSE 0 END
+		WHERE id = ?`, cronjobID).Error
+}
+
+// AdjustQueued increments or decrements the in-memory/queue counter exposed in
+// the UI. Overflow is rejected by the service before this call.
+func (u *CronjobRepo) AdjustQueued(cronjobID int, delta int) {
+	if cronjobID <= 0 {
+		return
+	}
+	_ = database.DB.Model(&model.Cronjob{}).Where("id = ?", cronjobID).
+		Update("queued_count", gorm.Expr("CASE WHEN queued_count + ? < 0 THEN 0 ELSE queued_count + ? END", delta, delta)).Error
+}
+
+// EndRecord persists the outcome of one attempt. It deliberately does not
+// release the concurrency slot; FinishExecution owns that release so retries
+// of one logical execution cannot be interleaved by another trigger.
 func (u *CronjobRepo) EndRecord(record model.JobRecord, status, message, records string) {
 	vars := map[string]interface{}{
 		"records":  records,
@@ -321,5 +398,4 @@ func (u *CronjobRepo) EndRecord(record model.JobRecord, status, message, records
 		"interval": float64(now().Sub(record.StartTime).Milliseconds()),
 	}
 	_ = u.UpdateRecord(record.ID, vars)
-	_ = u.Update(record.CronjobID, map[string]interface{}{"is_executing": false})
 }

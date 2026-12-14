@@ -9,6 +9,7 @@ type ApiGroup struct {
 	FileWatchApi FileWatchApi
 	AccountApi   AccountApi
 	NotifyApi    NotifyApi
+	ExecutionApi ExecutionApi
 }
 
 var BaseApi = ApiGroup{
@@ -20,4 +21,5 @@ var BaseApi = ApiGroup{
 	FileWatchApi: FileWatchApi{},
 	AccountApi:   AccountApi{},
 	NotifyApi:    NotifyApi{},
+	ExecutionApi: ExecutionApi{},
 }

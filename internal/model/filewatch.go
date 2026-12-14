@@ -44,6 +44,23 @@ type FileWatch struct {
 	Debounce uint `json:"debounce"`
 	Timeout  uint `json:"timeout"`
 
+	// Recursive watches all subdirectories of a configured directory.
+	Recursive bool `json:"recursive"`
+	// IncludePatterns / ExcludePatterns are newline-separated glob rules.
+	// Include empty means "match everything".
+	IncludePatterns string `gorm:"type:text" json:"includePatterns"`
+	ExcludePatterns string `gorm:"type:text" json:"excludePatterns"`
+	// StableSeconds waits until size+mtime remain unchanged before execution.
+	StableSeconds uint `json:"stableSeconds"`
+	// QueueLimit caps concurrent/pending executions for one watch task.
+	QueueLimit   uint  `json:"queueLimit"`
+	IgnoreHidden bool  `json:"ignoreHidden"`
+	MinFileSize  int64 `json:"minFileSize"`
+	MaxFileSize  int64 `json:"maxFileSize"`
+
+	NotifyEvents   string `json:"notifyEvents"`
+	NotifyChannels string `json:"notifyChannels"`
+
 	RetainCopies uint64 `json:"retainCopies"`
 
 	Status     string `json:"status"`

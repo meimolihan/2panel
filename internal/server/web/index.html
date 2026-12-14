@@ -2912,23 +2912,6 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   color: var(--text-tertiary); font-size: 12px;
 }
 
-/* ===== 表格列设置 ===== */
-.colset-pop {
-  position: absolute; right: 0; top: calc(100% + 6px); z-index: 120;
-  min-width: 180px; padding: 8px;
-  background: var(--bg-card); border: 1px solid var(--border);
-  border-radius: 10px; box-shadow: var(--shadow-md);
-}
-.colset-pop .colset-title { padding: 4px 8px 8px; color: var(--text-tertiary); font-size: 12px; }
-.colset-pop label {
-  display: flex; align-items: center; gap: 8px;
-  padding: 6px 8px; border-radius: 6px; cursor: pointer;
-  color: var(--text); font-size: 13px;
-}
-.colset-pop label:hover { background: var(--row-hover-bg); }
-.colset-pop input { accent-color: var(--primary); }
-.colset-wrap { position: relative; }
-
 /* ===== cron 可视化编辑器 ===== */
 .cronviz {
   margin-top: 10px; padding: 12px; border: 1px solid var(--border);
@@ -3404,8 +3387,6 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   "共 {n} 条 · 第 {p}/{t} 页": "Total {n} · Page {p}/{t}",
   "视图": "View",
   "条目": "Item",
-  "列": "Columns",
-  "显示的列": "Visible columns",
   "没有匹配的命令": "No matching command",
   "输入命令或搜索任务 / 脚本…": "Type a command, or search tasks / scripts…",
   "选择": "Select",
@@ -3748,7 +3729,6 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   <div class="card">
     <div class="toolbar">
       <input type="text" id="searchInput" placeholder="搜索任务名称" data-i18n-ph="搜索任务名称" oninput="scheduleSearch()" onkeyup="if(event.key==='Enter'){flushSearch()}">
-        <div id="cronColHost"></div>
       <div class="spacer"></div>
       <button class="btn" onclick="loadList(currentPage)" title="刷新" data-i18n-title="刷新"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>刷新</button>
       <button class="btn" onclick="exportCronjobs()" title="导出" data-i18n-title="导出"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>导出</button>
@@ -3760,14 +3740,14 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
     <table id="cronTable">
       <thead>
         <tr>
-          <th style="width:220px" class="sortable" data-sort="name" onclick="sortBy('name')" data-i18n="任务名称" data-col="c1" data-col="c1">任务名称</th>
-          <th style="width:120px" data-i18n="任务开关" data-col="c1" data-col="c2">任务开关</th>
-          <th style="width:90px" class="sortable" data-sort="type" onclick="sortBy('type')" data-i18n="任务类型" data-col="c1" data-col="c3">任务类型</th>
-          <th style="width:110px" class="sortable" data-sort="status" onclick="sortBy('status')" data-i18n="任务状态" data-col="c1" data-col="c4">任务状态</th>
-          <th data-i18n="执行频率" data-col="c1" data-col="c5">执行频率</th>
-          <th style="width:170px" data-i18n="上次执行" data-col="c1" data-col="c6">上次执行</th>
-          <th style="width:140px" data-i18n="下次执行" data-col="c1" data-col="c7">下次执行</th>
-          <th style="width:320px" data-col="c1" data-col="c8"></th>
+          <th style="width:220px" class="sortable" data-sort="name" onclick="sortBy('name')" data-i18n="任务名称">任务名称</th>
+          <th style="width:120px" data-i18n="任务开关">任务开关</th>
+          <th style="width:90px" class="sortable" data-sort="type" onclick="sortBy('type')" data-i18n="任务类型">任务类型</th>
+          <th style="width:110px" class="sortable" data-sort="status" onclick="sortBy('status')" data-i18n="任务状态">任务状态</th>
+          <th data-i18n="执行频率">执行频率</th>
+          <th style="width:170px" data-i18n="上次执行">上次执行</th>
+          <th style="width:140px" data-i18n="下次执行">下次执行</th>
+          <th style="width:320px"></th>
         </tr>
       </thead>
       <tbody id="tbody"></tbody>
@@ -3794,7 +3774,6 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
     <div class="toolbar">
       <div class="search-filter">
         <input type="text" id="scriptSearch" placeholder="搜索脚本名称/描述" data-i18n-ph="搜索脚本名称/描述" oninput="scheduleScriptSearch()" onkeyup="if(event.key==='Enter'){flushScriptSearch()}">
-        <div id="scriptColHost"></div>
         <select id="scriptGroupFilter" onchange="loadScriptList(1)">
           <option value="0" data-i18n="全部分组">全部分组</option>
         </select>
@@ -3809,11 +3788,11 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
     <table id="scriptTable">
       <thead>
         <tr>
-          <th style="width:200px" data-i18n="脚本名称" data-col="c1" data-col="c1">脚本名称</th>
-          <th style="width:160px" data-i18n="分组名称" data-col="c1" data-col="c2">分组名称</th>
-          <th data-i18n="描述信息" data-col="c1" data-col="c3">描述信息</th>
-          <th style="width:150px" data-i18n="创建时间" data-col="c1" data-col="c4">创建时间</th>
-          <th data-col="c1" data-col="c5"></th>
+          <th style="width:200px" data-i18n="脚本名称">脚本名称</th>
+          <th style="width:160px" data-i18n="分组名称">分组名称</th>
+          <th data-i18n="描述信息">描述信息</th>
+          <th style="width:150px" data-i18n="创建时间">创建时间</th>
+          <th></th>
         </tr>
       </thead>
       <tbody id="scriptTbody"></tbody>
@@ -3869,7 +3848,6 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   <div class="card">
     <div class="toolbar">
       <input type="text" id="watchSearch" placeholder="搜索监控名称" data-i18n-ph="搜索监控名称" oninput="scheduleWatchSearch()" onkeyup="if(event.key==='Enter'){flushWatchSearch()}">
-        <div id="watchColHost"></div>
       <div class="spacer"></div>
       <button class="btn" onclick="loadWatchList(currentWatchPage)" title="刷新" data-i18n-title="刷新"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>刷新</button>
       <button class="btn" onclick="openWatchRecords()" title="执行记录" data-i18n-title="执行记录"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>记录</button>
@@ -3879,13 +3857,13 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
     <table id="watchTable">
       <thead>
         <tr>
-          <th style="width:180px" data-i18n="监控名称" data-col="c1" data-col="c1">监控名称</th>
-          <th style="width:110px" data-i18n="监控开关" data-col="c1" data-col="c2">监控开关</th>
-          <th data-i18n="监控路径" data-col="c1" data-col="c3">监控路径</th>
-          <th style="width:160px" data-i18n="触发事件" data-col="c1" data-col="c4">触发事件</th>
-          <th style="width:110px" data-i18n="任务状态" data-col="c1" data-col="c5">任务状态</th>
-          <th style="width:170px" data-i18n="上次执行" data-col="c1" data-col="c6">上次执行</th>
-          <th style="width:320px" data-col="c1" data-col="c7"></th>
+          <th style="width:180px" data-i18n="监控名称">监控名称</th>
+          <th style="width:110px" data-i18n="监控开关">监控开关</th>
+          <th data-i18n="监控路径">监控路径</th>
+          <th style="width:160px" data-i18n="触发事件">触发事件</th>
+          <th style="width:110px" data-i18n="任务状态">任务状态</th>
+          <th style="width:170px" data-i18n="上次执行">上次执行</th>
+          <th style="width:320px"></th>
         </tr>
       </thead>
       <tbody id="watchTbody"></tbody>
@@ -4140,7 +4118,7 @@ echo 'hello 2panel'"></textarea>
       </div>
       <table id="recordTable">
         <thead>
-          <tr><th style="width:150px" data-i18n="监控名称" data-col="c1" data-col="c1">监控名称</th><th style="width:230px" data-i18n="事件路径" data-col="c1" data-col="c2">事件路径</th><th style="width:80px" data-i18n="事件" data-col="c1" data-col="c3">事件</th><th style="width:170px" data-i18n="开始时间" data-col="c1" data-col="c4">开始时间</th><th style="width:90px" data-i18n="状态" data-col="c1" data-col="c5">状态</th><th data-i18n="日志" data-col="c1" data-col="c6">日志</th><th style="width:120px" data-i18n="耗时" data-col="c1" data-col="c7">耗时</th><th style="width:100px" data-i18n="操作" data-col="c1" data-col="c8">操作</th></tr>
+          <tr><th style="width:150px" data-i18n="监控名称">监控名称</th><th style="width:230px" data-i18n="事件路径">事件路径</th><th style="width:80px" data-i18n="事件">事件</th><th style="width:170px" data-i18n="开始时间">开始时间</th><th style="width:90px" data-i18n="状态">状态</th><th data-i18n="日志">日志</th><th style="width:120px" data-i18n="耗时">耗时</th><th style="width:100px" data-i18n="操作">操作</th></tr>
         </thead>
         <tbody id="watchRecordTbody"></tbody>
       </table>
@@ -4213,8 +4191,8 @@ echo 'hello 2panel'"></textarea>
       <table id="scriptRecordTable">
         <thead>
           <tr>
-            <th data-i18n="分组名称" data-col="c1" data-col="c1">分组名称</th>
-            <th style="width:200px" data-i18n="操作" data-col="c1" data-col="c2">操作</th>
+            <th data-i18n="分组名称">分组名称</th>
+            <th style="width:200px" data-i18n="操作">操作</th>
           </tr>
         </thead>
         <tbody id="scriptGroupTbody"></tbody>
@@ -4252,7 +4230,7 @@ echo 'hello 2panel'"></textarea>
       </div>
       <table id="watchRecordTable">
         <thead>
-          <tr><th style="width:170px" data-i18n="开始时间" data-col="c1" data-col="c1">开始时间</th><th style="width:90px" data-i18n="状态" data-col="c1" data-col="c2">状态</th><th data-i18n="日志" data-col="c1" data-col="c3">日志</th><th style="width:160px" data-i18n="耗时" data-col="c1" data-col="c4">耗时</th><th style="width:100px" data-col="c1" data-col="c5"></th></tr>
+          <tr><th style="width:170px" data-i18n="开始时间">开始时间</th><th style="width:90px" data-i18n="状态">状态</th><th data-i18n="日志">日志</th><th style="width:160px" data-i18n="耗时">耗时</th><th style="width:100px"></th></tr>
         </thead>
         <tbody id="recordTbody"></tbody>
       </table>
@@ -4523,7 +4501,7 @@ echo 'hello 2panel'"></textarea>
       </div>
       <table id="scriptRunRecordTable">
         <thead>
-          <tr><th style="width:180px" data-i18n="脚本名称" data-col="c1" data-col="c1">脚本名称</th><th style="width:170px" data-i18n="开始时间" data-col="c1" data-col="c2">开始时间</th><th style="width:90px" data-i18n="状态" data-col="c1" data-col="c3">状态</th><th data-i18n="日志" data-col="c1" data-col="c4">日志</th><th style="width:140px" data-i18n="耗时" data-col="c1" data-col="c5">耗时</th><th style="width:100px" data-i18n="操作" data-col="c1" data-col="c6">操作</th></tr>
+          <tr><th style="width:180px" data-i18n="脚本名称">脚本名称</th><th style="width:170px" data-i18n="开始时间">开始时间</th><th style="width:90px" data-i18n="状态">状态</th><th data-i18n="日志">日志</th><th style="width:140px" data-i18n="耗时">耗时</th><th style="width:100px" data-i18n="操作">操作</th></tr>
         </thead>
         <tbody id="scriptRecordTbody"></tbody>
       </table>
@@ -7124,7 +7102,7 @@ const ThemeSwitch = (function () {
 
 <script>
 /* ======================================================================
-   前端增强：深链接 / 表格列自定义 / 命令面板 / cron 可视化 / PWA / 引导
+   前端增强：深链接 / 命令面板 / cron 可视化 / PWA / 引导
    ====================================================================== */
 (function () {
   'use strict';
@@ -7218,87 +7196,6 @@ const ThemeSwitch = (function () {
     }
   });
   window.addEventListener('popstate', applyDeepLink);
-
-  /* ---------------- 2) 表格列自定义 ---------------- */
-  var COLTABLES = [
-    { key: 'cron', table: 'cronTable', panel: 'panelCron' },
-    { key: 'script', table: 'scriptTable', panel: 'panelScript' },
-    { key: 'watch', table: 'watchTable', panel: 'panelWatch' }
-  ];
-  function colState(key) { return lsGetObj('2p.cols.' + key, null); }
-  function applyCols(key) {
-    var cfg = COLTABLES.filter(function (c) { return c.key === key; })[0];
-    if (!cfg) return;
-    var tbl = document.getElementById(cfg.table);
-    if (!tbl) return;
-    var st = colState(key);
-    if (!st) return;
-    var head = tbl.querySelectorAll('thead tr:first-child th');
-    var idx = [];
-    for (var i = 0; i < head.length; i++) {
-      idx.push({ name: head[i].getAttribute('data-col') || ('c' + (i + 1)), i: i });
-    }
-    idx.forEach(function (c) {
-      var show = st[c.name] !== false;
-      head[c.i].style.display = show ? '' : 'none';
-      var rows = tbl.querySelectorAll('tbody tr');
-      for (var r = 0; r < rows.length; r++) {
-        var cell = rows[r].children[c.i];
-        if (cell) cell.style.display = show ? '' : 'none';
-      }
-    });
-  }
-  window.applyAllCols = function () { COLTABLES.forEach(function (c) { applyCols(c.key); }); };
-  function buildColButton(key, hostId) {
-    var host = document.getElementById(hostId);
-    if (!host) return;
-    if (host.querySelector('.colset-wrap')) return;
-    var wrap = el('div', 'colset-wrap');
-    var btn = el('button', 'btn', t('列'));
-    btn.type = 'button';
-    btn.title = t('显示的列');
-    var pop = el('div', 'colset-pop');
-    pop.style.display = 'none';
-    pop.appendChild(el('div', 'colset-title', t('显示的列')));
-    btn.onclick = function (e) {
-      e.stopPropagation();
-      pop.style.display = pop.style.display === 'none' ? 'block' : 'none';
-      if (pop.style.display === 'block') buildColItems(key, pop);
-    };
-    document.addEventListener('click', function () { pop.style.display = 'none'; });
-    wrap.appendChild(btn); wrap.appendChild(pop);
-    host.appendChild(wrap);
-  }
-  function buildColItems(key, pop) {
-    pop.querySelectorAll('label').forEach(function (n) { n.remove(); });
-    var tbl = document.getElementById(COLTABLES.filter(function (c) { return c.key === key; })[0].table);
-    if (!tbl) return;
-    var head = tbl.querySelectorAll('thead tr:first-child th');
-    var st = colState(key) || {};
-    for (var i = 0; i < head.length; i++) {
-      var ckey = head[i].getAttribute('data-col') || ('c' + (i + 1));
-      var label = head[i].getAttribute('data-i18n') ? t(head[i].getAttribute('data-i18n')) : head[i].textContent.trim();
-      var lb = el('label');
-      var cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.checked = st[ckey] !== false;
-      cb.onchange = function () {
-        var s = colState(key) || {};
-        s[ckey] = cb.checked;
-        lsSetObj('2p.cols.' + key, s);
-        applyCols(key);
-      };
-      lb.appendChild(cb);
-      lb.appendChild(el('span', '', label));
-      pop.appendChild(lb);
-    }
-  }
-  function initColUI() {
-    buildColButton('cron', 'cronColHost');
-    buildColButton('script', 'scriptColHost');
-    buildColButton('watch', 'watchColHost');
-    window.applyAllCols();
-  }
 
   /* ---------------- 3) 命令面板 ---------------- */
   var cmdkSel = 0, cmdkItems = [];
@@ -7581,7 +7478,6 @@ const ThemeSwitch = (function () {
   window.addEventListener('load', function () {
     setTimeout(function () {
       try { initCmdk(); } catch (e) {}
-      try { initColUI(); } catch (e) {}
       try { initCronViz(); } catch (e) {}
       try { initPWA(); } catch (e) {}
       try { initGuide(); } catch (e) {}

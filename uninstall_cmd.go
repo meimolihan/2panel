@@ -21,7 +21,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -403,13 +402,11 @@ func stopOtherInstances() {
 	}
 	cliOK("正在停止 2panel 进程: %v ...", pids)
 	for _, pid := range pids {
-		_ = syscall.Kill(pid, syscall.SIGTERM)
+		_ = killPID(pid, false)
 	}
 	time.Sleep(time.Second)
 	for _, pid := range pids {
-		if _, err := os.Stat(filepath.Join("/proc", strconv.Itoa(pid))); err == nil {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
-		}
+		_ = killPID(pid, true)
 	}
 }
 

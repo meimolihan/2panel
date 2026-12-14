@@ -78,7 +78,7 @@ func (a *ScriptApi) Run(w http.ResponseWriter, r *http.Request) {
 	if err := decode(&req, w, r); err != nil {
 		return
 	}
-	taskID, err := scriptService.Run(req.ID)
+	taskID, err := scriptService.Run(req.ID, req.Params)
 	if err != nil {
 		InternalServer(w, err)
 		return
@@ -134,4 +134,54 @@ func (a *ScriptApi) RunLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	SuccessWithData(w, data)
+}
+
+func (a *ScriptApi) Versions(w http.ResponseWriter, r *http.Request) {
+	var req dto.OperateByID
+	if err := decode(&req, w, r); err != nil {
+		return
+	}
+	data, err := scriptService.ListVersions(req.ID)
+	if err != nil {
+		Error(w, http.StatusBadRequest, err)
+		return
+	}
+	SuccessWithData(w, data)
+}
+
+type ScriptDiffReq struct {
+	ID   uint `json:"id"`
+	From uint `json:"from"`
+	To   uint `json:"to"`
+}
+
+func (a *ScriptApi) DiffVersions(w http.ResponseWriter, r *http.Request) {
+	var req ScriptDiffReq
+	if err := decode(&req, w, r); err != nil {
+		return
+	}
+	data, err := scriptService.DiffVersions(req.ID, req.From, req.To)
+	if err != nil {
+		Error(w, http.StatusBadRequest, err)
+		return
+	}
+	SuccessWithData(w, data)
+}
+
+type ScriptRollbackReq struct {
+	ID         uint   `json:"id"`
+	Version    uint   `json:"version"`
+	ChangeNote string `json:"changeNote"`
+}
+
+func (a *ScriptApi) Rollback(w http.ResponseWriter, r *http.Request) {
+	var req ScriptRollbackReq
+	if err := decode(&req, w, r); err != nil {
+		return
+	}
+	if err := scriptService.Rollback(req.ID, req.Version, req.ChangeNote); err != nil {
+		Error(w, http.StatusBadRequest, err)
+		return
+	}
+	Success(w)
 }

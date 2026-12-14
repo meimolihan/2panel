@@ -20,4 +20,9 @@ type ScriptRecord struct {
 	Interval  float64   `json:"interval"`
 	Records   string    `json:"records"`
 	Message   string    `json:"message"`
+
+	// ParamSnapshot stores the redacted values used for this run so historical
+	// logs can be explained without exposing secrets.
+	ParamSnapshot string `gorm:"type:text" json:"paramSnapshot"`
+	ScriptVersion uint   `json:"scriptVersion"`
 }

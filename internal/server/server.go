@@ -31,6 +31,7 @@ func New() http.Handler {
 	watchApi := handler.BaseApi.FileWatchApi
 	accountApi := handler.BaseApi.AccountApi
 	notifyApi := handler.BaseApi.NotifyApi
+	executionApi := handler.BaseApi.ExecutionApi
 	{
 		mux.HandleFunc("POST /api/version", handler.AuthMiddleware(upgradeApi.Version))
 		mux.HandleFunc("POST /api/upgrade/check", handler.AuthMiddleware(upgradeApi.Check))
@@ -75,6 +76,9 @@ func New() http.Handler {
 		mux.HandleFunc("POST /api/scripts/run/records", handler.AuthMiddleware(scriptApi.SearchRunRecords))
 		mux.HandleFunc("POST /api/scripts/run/records/clear", handler.AuthMiddleware(scriptApi.ClearRunRecords))
 		mux.HandleFunc("POST /api/scripts/run/log", handler.AuthMiddleware(scriptApi.RunLog))
+		mux.HandleFunc("POST /api/scripts/versions", handler.AuthMiddleware(scriptApi.Versions))
+		mux.HandleFunc("POST /api/scripts/versions/diff", handler.AuthMiddleware(scriptApi.DiffVersions))
+		mux.HandleFunc("POST /api/scripts/versions/rollback", handler.AuthMiddleware(scriptApi.Rollback))
 
 		mux.HandleFunc("POST /api/groups/search", handler.AuthMiddleware(groupApi.Search))
 		mux.HandleFunc("POST /api/groups/create", handler.AuthMiddleware(groupApi.Create))
@@ -98,6 +102,19 @@ func New() http.Handler {
 		mux.HandleFunc("POST /api/notify/bark/load", handler.AuthMiddleware(notifyApi.LoadConfig))
 		mux.HandleFunc("POST /api/notify/bark/save", handler.AuthMiddleware(notifyApi.SaveConfig))
 		mux.HandleFunc("POST /api/notify/bark/test", handler.AuthMiddleware(notifyApi.Test))
+		mux.HandleFunc("POST /api/notify/channels/load", handler.AuthMiddleware(notifyApi.LoadChannels))
+		mux.HandleFunc("POST /api/notify/channels/save", handler.AuthMiddleware(notifyApi.SaveChannels))
+		mux.HandleFunc("POST /api/notify/channels/test", handler.AuthMiddleware(notifyApi.TestChannel))
+		mux.HandleFunc("POST /api/notify/policy/load", handler.AuthMiddleware(notifyApi.LoadPolicy))
+		mux.HandleFunc("POST /api/notify/policy/save", handler.AuthMiddleware(notifyApi.SavePolicy))
+
+		mux.HandleFunc("POST /api/execution/search", handler.AuthMiddleware(executionApi.Search))
+		mux.HandleFunc("POST /api/execution/stats", handler.AuthMiddleware(executionApi.Stats))
+		mux.HandleFunc("POST /api/execution/running", handler.AuthMiddleware(executionApi.Running))
+		mux.HandleFunc("POST /api/execution/logs/search", handler.AuthMiddleware(executionApi.SearchLogs))
+		mux.HandleFunc("POST /api/execution/logs/export", handler.AuthMiddleware(executionApi.ExportLog))
+		mux.HandleFunc("POST /api/execution/stop", handler.AuthMiddleware(executionApi.Stop))
+		mux.HandleFunc("POST /api/execution/rerun", handler.AuthMiddleware(executionApi.Rerun))
 	}
 
 	web, err := fs.Sub(webFS, "web")

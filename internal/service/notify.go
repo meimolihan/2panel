@@ -16,6 +16,8 @@ const SettingBarkConfig = "bark_config"
 // NotifyService 负责 Bark 通知配置的读写与测试推送。
 type NotifyService struct{}
 
+var notifyService NotifyService
+
 // InitNotify 在服务启动（以及备份还原）后，把数据库中的 Bark 配置加载到
 // notify 包。若数据库中没有配置（或读取失败），则回退到环境变量，
 // 同时清除可能残留的旧内存配置，保证还原后运行时状态与数据库一致。

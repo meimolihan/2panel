@@ -12,13 +12,14 @@ import (
 
 	"github.com/2panel-dev/2panel/internal/database"
 	"github.com/2panel-dev/2panel/internal/scheduler"
+	"github.com/2panel-dev/2panel/internal/secure"
 	"github.com/2panel-dev/2panel/internal/server"
 	"github.com/2panel-dev/2panel/internal/service"
 	"github.com/2panel-dev/2panel/internal/upgrade"
 )
 
 var (
-	version   = "v1.2.9"
+	version   = "v1.2.5"
 	build     = "dev"
 	buildTime = "unknown"
 )
@@ -96,6 +97,9 @@ func main() {
 	}
 	service.InitAuth()
 	scheduler.Init(dataDir)
+	if err := secure.Init(dataDir); err != nil {
+		log.Fatalf("init secret store failed: %v", err)
+	}
 
 	// load persisted Bark notification config (falls back to env vars)
 	service.InitNotify()

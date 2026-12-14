@@ -20,6 +20,17 @@ type FileWatchOperate struct {
 	Debounce     uint `json:"debounce"`
 	Timeout      uint `json:"timeout"`
 	RetainCopies int  `json:"retainCopies"`
+
+	Recursive       bool   `json:"recursive"`
+	IncludePatterns string `json:"includePatterns"`
+	ExcludePatterns string `json:"excludePatterns"`
+	StableSeconds   uint   `json:"stableSeconds"`
+	QueueLimit      uint   `json:"queueLimit"`
+	IgnoreHidden    bool   `json:"ignoreHidden"`
+	MinFileSize     int64  `json:"minFileSize"`
+	MaxFileSize     int64  `json:"maxFileSize"`
+	NotifyEvents    string `json:"notifyEvents"`
+	NotifyChannels  string `json:"notifyChannels"`
 }
 
 // FileWatchInfo is a row of the file-watch list view. Watching reports whether
@@ -42,6 +53,17 @@ type FileWatchInfo struct {
 	CreatedAt  time.Time `json:"createdAt"`
 
 	RetainCopies int `json:"retainCopies"`
+
+	Recursive       bool   `json:"recursive"`
+	IncludePatterns string `json:"includePatterns"`
+	ExcludePatterns string `json:"excludePatterns"`
+	StableSeconds   uint   `json:"stableSeconds"`
+	QueueLimit      uint   `json:"queueLimit"`
+	IgnoreHidden    bool   `json:"ignoreHidden"`
+	MinFileSize     int64  `json:"minFileSize"`
+	MaxFileSize     int64  `json:"maxFileSize"`
+	NotifyEvents    string `json:"notifyEvents"`
+	NotifyChannels  string `json:"notifyChannels"`
 
 	LastRecordStatus string `json:"lastRecordStatus"`
 	LastRecordTime   string `json:"lastRecordTime"`
