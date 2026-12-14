@@ -1,9 +1,9 @@
-编辑监控弹窗增加状态/容量双模式开关（Pane 顶部开关行，两模式独立启停）；修复首次进入 UI 新手引导空白/无法加载（引导改登录后弹出、先填内容再显示、boot 容错与 splash 3s 兜底、sw.js 缓存升 v2 网络优先）
+修复升级后首次登录弹出空白确认框（深链接脏参数：确认框关闭后 ?m=dialogMask 残留，applyDeepLink 盲目恢复空弹窗；现仅恢复有内容填充函数的弹窗，瞬态弹窗不再进 URL）；编辑历史监控任务时默认聚焦实际启用的模式页（仅容量开启落容量监控页）
 
 docker pull mobufan/2panel:latest
 
 ```bash
-docker pull mobufan/2panel:v1.3.7
+docker pull mobufan/2panel:v1.3.8
 ```
 
 ```bash
@@ -11,7 +11,7 @@ docker pull ghcr.io/meimolihan/2panel:latest
 ```
 
 ```bash
-docker pull ghcr.io/meimolihan/2panel:v1.3.7
+docker pull ghcr.io/meimolihan/2panel:v1.3.8
 ```
 
 ## 二进制安装
