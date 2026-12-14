@@ -133,85 +133,214 @@ func Check() (*dto.UpdateInfo, error) {
 }
 
 func fetchLatestRelease() (*release, error) {
-	// 优先 GitHub API（可识别草稿与预发布）；被限流（403/429）或网络失败时
-	// 自动降级到 releases.atom 订阅源（不受 API 限流影响）。
-	r, err := fetchLatestReleaseAPI()
-	if err == nil {
+	// 三条检查路径都走「镜像优先 + 原地址兜底」，避免国内直连 GitHub 超时
+	// 导致检查不到更新：
+	//   1) GitHub API（可识别草稿/预发布，changelog 最完整）；
+	//   2) releases.atom 订阅源（不受 API 限流影响）；
+	//   3) releases/latest 重定向（下载型镜像普遍支持，从 Location 提取 tag）。
+	// 每条路径内部各自轮询所有镜像 + 原地址，全失败才降级到下一条路径。
+	r, apiErr := fetchLatestReleaseAPI()
+	if apiErr == nil {
 		return r, nil
 	}
-	ra, aerr := fetchLatestReleaseAtom()
-	if aerr != nil {
-		return nil, fmt.Errorf("%v（Atom 降级读取也失败：%v）", err, aerr)
+	ra, atomErr := fetchLatestReleaseAtom()
+	if atomErr == nil {
+		return ra, nil
 	}
-	return ra, nil
+	rr, redirErr := fetchLatestReleaseRedirect()
+	if redirErr == nil {
+		return rr, nil
+	}
+	return nil, fmt.Errorf("全部更新源均失败（API: %v；Atom: %v；重定向: %v）", apiErr, atomErr, redirErr)
 }
+
+// checkAttemptTimeout 是检查更新时单个源的超时。检查更新应快速返回，不能
+// 像二进制下载那样给每个源 15 秒——6 个候选串行最坏要 90 秒，用户无法接受。
+const checkAttemptTimeout = 8 * time.Second
 
 func fetchLatestReleaseAPI() (*release, error) {
 	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", GitHubOwner, GitHubRepo)
-	resp, err := get(url, 15*time.Second)
-	if err != nil {
-		return nil, err
+	return fetchLatestReleaseAPIFrom(candidateURLs(url))
+}
+
+// fetchLatestReleaseAPIFrom 依次尝试候选地址（镜像优先、原地址兜底），解析
+// 第一个返回合法 release JSON 的响应。镜像的错误页/限流/网络错误都会跳到
+// 下一个源；只有原地址（最后一个候选）的 404 才确认「尚未发布 release」。
+func fetchLatestReleaseAPIFrom(candidates []string) (*release, error) {
+	var lastErr error
+	for i, u := range candidates {
+		resp, err := get(u, checkAttemptTimeout)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		code := resp.StatusCode
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		switch {
+		case code == http.StatusNotFound:
+			// 镜像可能误报 404，不作数；仅原地址的 404 才确认没有 release。
+			if i == len(candidates)-1 {
+				return &release{}, nil
+			}
+			lastErr = fmt.Errorf("GitHub API 返回 %d", code)
+		case code != http.StatusOK:
+			lastErr = fmt.Errorf("GitHub API 返回 %d", code)
+		case readErr != nil:
+			lastErr = readErr
+		default:
+			var raw struct {
+				TagName     string `json:"tag_name"`
+				Body        string `json:"body"`
+				PublishedAt string `json:"published_at"`
+				Draft       bool   `json:"draft"`
+				Prerelease  bool   `json:"prerelease"`
+			}
+			if err := json.Unmarshal(body, &raw); err != nil {
+				// ghproxy 类镜像偶尔返回 HTML 错误页，JSON 解析失败即换下一个源。
+				lastErr = err
+				continue
+			}
+			// 跳过草稿与预发布
+			if raw.Draft || raw.Prerelease {
+				return &release{}, nil
+			}
+			// 合法 JSON 但没有 tag（如镜像返回的 "{}"）视为无效源，继续轮询。
+			if strings.TrimSpace(raw.TagName) == "" {
+				lastErr = fmt.Errorf("GitHub API 响应缺少 tag_name（%s）", u)
+				continue
+			}
+			return &release{Tag: raw.TagName, Body: raw.Body, PublishedAt: raw.PublishedAt}, nil
+		}
 	}
-	defer resp.Body.Close()
-	// 尚未发布任何 release
-	if resp.StatusCode == http.StatusNotFound {
-		return &release{}, nil
+	if lastErr == nil {
+		lastErr = fmt.Errorf("无可用更新源")
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GitHub API 返回 %d", resp.StatusCode)
-	}
-	var raw struct {
-		TagName     string `json:"tag_name"`
-		Body        string `json:"body"`
-		PublishedAt string `json:"published_at"`
-		Draft       bool   `json:"draft"`
-		Prerelease  bool   `json:"prerelease"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
-		return nil, err
-	}
-	// 跳过草稿与预发布
-	if raw.Draft || raw.Prerelease {
-		return &release{}, nil
-	}
-	return &release{Tag: raw.TagName, Body: raw.Body, PublishedAt: raw.PublishedAt}, nil
+	return nil, lastErr
 }
 
 func fetchLatestReleaseAtom() (*release, error) {
 	url := fmt.Sprintf("https://github.com/%s/%s/releases.atom", GitHubOwner, GitHubRepo)
-	resp, err := get(url, 15*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GitHub Atom 返回 %d", resp.StatusCode)
-	}
-	var feed struct {
-		Entries []struct {
-			Title     string `xml:"title"`
-			Published string `xml:"published"`
-			Content   string `xml:"content"`
-			Link      struct {
-				Href string `xml:"href,attr"`
-			} `xml:"link"`
-		} `xml:"entry"`
-	}
-	if err := xml.NewDecoder(resp.Body).Decode(&feed); err != nil {
-		return nil, err
-	}
-	if len(feed.Entries) == 0 {
-		return &release{}, nil
-	}
-	e := feed.Entries[0]
-	tag := strings.TrimSpace(e.Title)
-	if href := e.Link.Href; href != "" {
-		// https://github.com/owner/repo/releases/tag/v1.2.3
-		if i := strings.Index(href, "/releases/tag/"); i >= 0 {
-			tag = strings.TrimSpace(href[i+len("/releases/tag/"):])
+	return fetchLatestReleaseAtomFrom(candidateURLs(url))
+}
+
+// fetchLatestReleaseAtomFrom 与 API 路径一样走「镜像优先 + 原地址兜底」。
+// 解析第一个返回合法 Atom 订阅的响应；错误页/限流/网络错误跳到下一个源。
+func fetchLatestReleaseAtomFrom(candidates []string) (*release, error) {
+	var lastErr error
+	for _, u := range candidates {
+		resp, err := get(u, checkAttemptTimeout)
+		if err != nil {
+			lastErr = err
+			continue
 		}
+		if resp.StatusCode != http.StatusOK {
+			lastErr = fmt.Errorf("GitHub Atom 返回 %d", resp.StatusCode)
+			resp.Body.Close()
+			continue
+		}
+		var feed struct {
+			Entries []struct {
+				Title     string `xml:"title"`
+				Published string `xml:"published"`
+				Content   string `xml:"content"`
+				Link      struct {
+					Href string `xml:"href,attr"`
+				} `xml:"link"`
+			} `xml:"entry"`
+		}
+		if err := xml.NewDecoder(resp.Body).Decode(&feed); err != nil {
+			resp.Body.Close()
+			lastErr = err
+			continue
+		}
+		resp.Body.Close()
+		if len(feed.Entries) == 0 {
+			// HTML 错误页也可能被 xml 解析器当成空 feed；视为该源无效，
+			// 继续轮询下一个镜像，而不是误判为「暂无 release」提前返回。
+			lastErr = fmt.Errorf("Atom 订阅为空（%s）", u)
+			continue
+		}
+		e := feed.Entries[0]
+		tag := strings.TrimSpace(e.Title)
+		if href := e.Link.Href; href != "" {
+			// https://github.com/owner/repo/releases/tag/v1.2.3
+			if i := strings.Index(href, "/releases/tag/"); i >= 0 {
+				tag = strings.TrimSpace(href[i+len("/releases/tag/"):])
+			}
+		}
+		return &release{Tag: tag, Body: stripHTML(e.Content), PublishedAt: e.Published}, nil
 	}
-	return &release{Tag: tag, Body: stripHTML(e.Content), PublishedAt: e.Published}, nil
+	// 所有源都失败（网络错误/限流/错误页）才到这里：如实报错，让前端提示
+	// 检查失败，而不是误报「已是最新版本」。
+	if lastErr == nil {
+		lastErr = fmt.Errorf("无可用 Atom 源")
+	}
+	return nil, lastErr
+}
+
+// fetchLatestReleaseRedirect 利用 releases/latest 的 302 重定向提取最新
+// tag。下载型加速镜像（ghfast.top/ghproxy.net 等）通常不代理 api.github.com
+// 与 releases.atom，却支持代理 releases/latest，因此这条路径能覆盖前两条
+// 路径无法访问的镜像。Location 可能是绝对 URL 或镜像拼出的相对路径，统一
+// 截取最后一个 "/tag/<version>" 片段。
+func fetchLatestReleaseRedirect() (*release, error) {
+	githubURL := fmt.Sprintf("https://github.com/%s/%s/releases/latest", GitHubOwner, GitHubRepo)
+	return fetchLatestReleaseRedirectFrom(candidateURLs(githubURL))
+}
+
+func fetchLatestReleaseRedirectFrom(candidates []string) (*release, error) {
+	var lastErr error
+	for _, u := range candidates {
+		req, err := http.NewRequest("GET", u, nil)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		req.Header.Set("User-Agent", "2Panel-upgrade")
+		// 不跟随重定向：我们要的就是 Location 里的版本号。
+		client := &http.Client{
+			Timeout: checkAttemptTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		loc := resp.Header.Get("Location")
+		resp.Body.Close()
+		switch resp.StatusCode {
+		case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+			// 有效重定向
+		default:
+			lastErr = fmt.Errorf("releases/latest 返回 %d（%s）", resp.StatusCode, u)
+			continue
+		}
+		if tag := tagFromLocation(loc); tag != "" {
+			return &release{Tag: tag}, nil
+		}
+		lastErr = fmt.Errorf("releases/latest 重定向缺少版本号（%s → %q）", u, loc)
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("无可用重定向源")
+	}
+	return nil, lastErr
+}
+
+// tagFromLocation 从重定向地址中截取 /releases/tag/<version> 的 version。
+func tagFromLocation(loc string) string {
+	if i := strings.Index(loc, "/releases/tag/"); i >= 0 {
+		tag := strings.TrimSpace(loc[i+len("/releases/tag/"):])
+		// 去掉可能的查询串和后续路径
+		if q := strings.IndexAny(tag, "?#/"); q >= 0 {
+			tag = tag[:q]
+		}
+		return tag
+	}
+	return ""
 }
 
 func stripHTML(s string) string {
