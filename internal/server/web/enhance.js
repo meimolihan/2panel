@@ -214,25 +214,30 @@
     var tabs = document.querySelector('.tabs');
     if (tabs) {
       tabs.appendChild(h('<button class="tab" id="tabExec" onclick="switchTab(\'exec\')" data-i18n="执行中心">执行中心</button>'));
+      // 动态注入的 Tab 若晚于页面 applyI18n，需即时应用当前语言
+      var tabBtn = document.getElementById('tabExec');
+      if (tabBtn && typeof window.t === 'function') tabBtn.textContent = window.t('执行中心');
     }
     var container = document.querySelector('.container');
     if (!container) return;
     container.appendChild(h('<div id="panelExec" style="display:none">' +
       '<div class="stats">' +
-      '<div class="stat-card"><div><div class="stat-value" id="abc_run">-</div><div class="stat-label">运行中 / 排队</div></div></div>' +
-      '<div class="stat-card"><div><div class="stat-value" id="abc_today">-</div><div class="stat-label">今日成功 / 失败</div></div></div>' +
-      '<div class="stat-card"><div><div class="stat-value" id="abc_p95">-</div><div class="stat-label">今日 P95 耗时</div></div></div>' +
+      '<div class="stat-card"><div><div class="stat-value" id="abc_run">-</div><div class="stat-label" data-i18n="运行中 / 排队">运行中 / 排队</div></div></div>' +
+      '<div class="stat-card"><div><div class="stat-value" id="abc_today">-</div><div class="stat-label" data-i18n="今日成功 / 失败">今日成功 / 失败</div></div></div>' +
+      '<div class="stat-card"><div><div class="stat-value" id="abc_p95">-</div><div class="stat-label" data-i18n="今日 P95 耗时">今日 P95 耗时</div></div></div>' +
       '</div>' +
-      '<div class="card"><div class="abc-section" style="margin-top:0">14 日趋势</div><div class="abc-trend" id="abc_trend"></div>' +
+      '<div class="card"><div class="abc-section" style="margin-top:0" data-i18n="14 日趋势">14 日趋势</div><div class="abc-trend" id="abc_trend"></div>' +
       '<div class="toolbar" style="margin-top:24px">' +
-      '<input id="abc_ex_info" placeholder="任务名 / 消息 / TaskID"><select id="abc_ex_kind"><option value="">全部类型</option><option value="cronjob">计划任务</option><option value="filewatch">文件监控</option><option value="script">脚本</option></select>' +
-      '<select id="abc_ex_status"><option value="">全部状态</option><option value="success">成功</option><option value="failed">失败</option><option value="waiting">等待中</option><option value="running">执行中</option><option value="unexecuted">未执行</option></select>' +
-      '<select id="abc_ex_trigger"><option value="">全部触发</option><option value="cron">计划</option><option value="manual">手动</option><option value="dependency">依赖</option><option value="misfire">漏跑</option></select>' +
-      '<div class="spacer"></div><button class="btn" onclick="loadExecCenter()">刷新</button></div>' +
-      '<table><thead><tr><th>类型</th><th>任务</th><th>触发</th><th>尝试</th><th>状态</th><th>开始时间</th><th>耗时</th><th>消息</th><th>操作</th></tr></thead><tbody id="abc_execBody"></tbody></table>' +
-      '<div class="abc-section">日志检索</div><div class="toolbar"><input id="abc_log_query" placeholder="关键字"><button class="btn" onclick="searchExecLogs()">搜索</button></div>' +
+      '<input id="abc_ex_info" data-i18n-ph="任务名 / 消息 / TaskID" placeholder="任务名 / 消息 / TaskID"><select id="abc_ex_kind"><option value="" data-i18n="全部类型">全部类型</option><option value="cronjob" data-i18n="计划任务">计划任务</option><option value="filewatch" data-i18n="文件监控">文件监控</option><option value="script" data-i18n="脚本">脚本</option></select>' +
+      '<select id="abc_ex_status"><option value="" data-i18n="全部状态">全部状态</option><option value="success" data-i18n="成功">成功</option><option value="failed" data-i18n="失败">失败</option><option value="waiting" data-i18n="等待中">等待中</option><option value="running" data-i18n="执行中">执行中</option><option value="unexecuted" data-i18n="未执行">未执行</option></select>' +
+      '<select id="abc_ex_trigger"><option value="" data-i18n="全部触发">全部触发</option><option value="cron" data-i18n="计划">计划</option><option value="manual" data-i18n="手动">手动</option><option value="dependency" data-i18n="依赖">依赖</option><option value="misfire" data-i18n="漏跑">漏跑</option></select>' +
+      '<div class="spacer"></div><button class="btn" onclick="loadExecCenter()" data-i18n="刷新">刷新</button></div>' +
+      '<table><thead><tr><th data-i18n="类型">类型</th><th data-i18n="任务">任务</th><th data-i18n="触发">触发</th><th data-i18n="尝试">尝试</th><th data-i18n="状态">状态</th><th data-i18n="开始时间">开始时间</th><th data-i18n="耗时">耗时</th><th data-i18n="消息">消息</th><th data-i18n="操作">操作</th></tr></thead><tbody id="abc_execBody"></tbody></table>' +
+      '<div class="abc-section" data-i18n="日志检索">日志检索</div><div class="toolbar"><input id="abc_log_query" data-i18n-ph="关键字" placeholder="关键字"><button class="btn" onclick="searchExecLogs()" data-i18n="搜索">搜索</button></div>' +
       '<div id="abc_logHits" class="abc-code" style="margin-top:8px"></div>' +
       '</div></div>'));
+    // 动态注入的节点不会被 load 时的 applyI18n 覆盖，需立即应用当前语言
+    if (typeof window.applyI18n === 'function') window.applyI18n(document.getElementById('panelExec'));
   }
 
   function collectJobAdvanced() {
@@ -567,6 +572,15 @@
     }
   };
 
+  // 执行中心的枚举值（后端返回英文）在此映射为可翻译的中文 key
+  var EXEC_KIND = { cronjob: '计划任务', filewatch: '文件监控', script: '脚本' };
+  var EXEC_STATUS = { success: '成功', failed: '失败', waiting: '等待中', running: '执行中', unexecuted: '未执行' };
+  var EXEC_TRIGGER = { cron: '计划', manual: '手动', dependency: '依赖', misfire: '漏跑' };
+  function execLabel(map, v, fallback) {
+    if (!v) return '-';
+    return (typeof window.t === 'function') ? window.t(map[v] || v) : (map[v] || v || fallback);
+  }
+
   window.loadExecCenter = async function () {
     try {
       var stats = await window.request('/api/execution/stats', 'POST', {});
@@ -591,15 +605,15 @@
       });
       var items = (page && page.items) || [];
       q('abc_execBody').innerHTML = items.map(function (r) {
-        return '<tr><td>' + esc(r.kind) + '</td><td title="' + escAttr(r.taskID || '') + '">' + esc(r.name || '-') + '</td><td>' + esc(r.trigger || '-') +
-          '</td><td>' + (r.attempt || 1) + '/' + (r.maxAttempts || 1) + '</td><td>' + esc(r.status) + '</td><td>' + esc(r.startTime || '') +
+        return '<tr><td>' + esc(execLabel(EXEC_KIND, r.kind, '')) + '</td><td title="' + escAttr(r.taskID || '') + '">' + esc(r.name || '-') + '</td><td>' + esc(execLabel(EXEC_TRIGGER, r.trigger, '')) +
+          '</td><td>' + (r.attempt || 1) + '/' + (r.maxAttempts || 1) + '</td><td>' + esc(execLabel(EXEC_STATUS, r.status, '')) + '</td><td>' + esc(r.startTime || '') +
           '</td><td>' + Math.round(r.interval || 0) + ' ms</td><td title="' + escAttr(r.message || '') + '">' + esc((r.message || '').slice(0, 48)) +
-          '</td><td><button class="btn small" onclick="execLog(\'' + escAttr(r.taskID || '') + '\')">日志</button> ' +
-          '<button class="btn small" onclick="execAct(\'stop\',\'' + escAttr(r.kind) + '\',' + (r.id || 0) + ',\'' + escAttr(r.taskID || '') + '\')">停止</button> ' +
-          '<button class="btn small" onclick="execAct(\'rerun\',\'' + escAttr(r.kind) + '\',' + (r.id || 0) + ',\'' + escAttr(r.taskID || '') + '\')">重跑</button></td></tr>';
-      }).join('') || '<tr><td colspan="9">暂无执行记录</td></tr>';
+          '</td><td><button class="btn small" onclick="execLog(\'' + escAttr(r.taskID || '') + '\')">' + (typeof window.t === 'function' ? window.t('日志') : '日志') + '</button> ' +
+          '<button class="btn small" onclick="execAct(\'stop\',\'' + escAttr(r.kind) + '\',' + (r.id || 0) + ',\'' + escAttr(r.taskID || '') + '\')">' + (typeof window.t === 'function' ? window.t('停止') : '停止') + '</button> ' +
+          '<button class="btn small" onclick="execAct(\'rerun\',\'' + escAttr(r.kind) + '\',' + (r.id || 0) + ',\'' + escAttr(r.taskID || '') + '\')">' + (typeof window.t === 'function' ? window.t('重跑') : '重跑') + '</button></td></tr>';
+      }).join('') || '<tr><td colspan="9">' + (typeof window.t === 'function' ? window.t('暂无执行记录') : '暂无执行记录') + '</td></tr>';
     } catch (e) {
-      toast('执行中心加载失败：' + e.message, 'error');
+      toast((typeof window.t === 'function' ? window.t('执行中心加载失败：') : '执行中心加载失败：') + e.message, 'error');
     }
   };
 
@@ -607,7 +621,7 @@
     if (!taskID) return;
     try {
       var content = await window.request('/api/execution/logs/export', 'POST', { taskID: taskID });
-      q('abc_logHits').textContent = content || '（空日志）';
+      q('abc_logHits').textContent = content || (typeof window.t === 'function' ? window.t('（空日志）') : '（空日志）');
     } catch (e) {
       toast(e.message, 'error');
     }
@@ -615,7 +629,9 @@
   window.execAct = async function (action, kind, id, taskID) {
     try {
       await window.request('/api/execution/' + action, 'POST', { kind: kind, id: id, taskID: taskID });
-      toast(action === 'stop' ? '已停止' : '已触发重跑', 'success');
+      toast(action === 'stop'
+        ? (typeof window.t === 'function' ? window.t('已停止') : '已停止')
+        : (typeof window.t === 'function' ? window.t('已触发重跑') : '已触发重跑'), 'success');
       loadExecCenter();
     } catch (e) {
       toast(e.message, 'error');
@@ -632,11 +648,25 @@
         : function (s) { return esc(String(s == null ? '' : s).replace(/\u001b\[[0-9;?]*[A-Za-z@-~]/g, '')); };
       q('abc_logHits').innerHTML = (hits || []).map(function (hit) {
         return '<div>[' + esc(hit.taskID) + ':' + hit.line + '] ' + render(hit.text) + '</div>';
-      }).join('') || '没有匹配日志';
+      }).join('') || (typeof window.t === 'function' ? window.t('没有匹配日志') : '没有匹配日志');
     } catch (e) {
       toast(e.message, 'error');
     }
   };
+
+  // 切换语言时：执行中心的表格行是动态渲染的，需在执行 applyI18n 后重新拉取以刷新枚举文案
+  function wrapRefreshI18n() {
+    var orig = window.refreshI18n;
+    if (typeof orig !== 'function') return;
+    window.refreshI18n = function () {
+      var result = orig.apply(this, arguments);
+      var panel = q('panelExec');
+      if (panel && panel.style.display === 'block' && typeof window.loadExecCenter === 'function') {
+        try { window.loadExecCenter(); } catch (e) {}
+      }
+      return result;
+    };
+  }
 
   function boot() {
     injectCSS();
@@ -652,6 +682,7 @@
     wrapWatch();
     wrapTabs();
     wrapBark();
+    wrapRefreshI18n();
   }
 
   if (document.readyState === 'loading') {
