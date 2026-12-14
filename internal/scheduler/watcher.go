@@ -34,14 +34,30 @@ type sizeState struct {
 	changedAt time.Time
 }
 
+// pendingEvent remembers the last qualifying fsnotify event for one path
+// while its trailing debounce window is still open. gen ties the entry to the
+// timer that scheduled it, so a superseded timer's late callback can never
+// fire a newer event early.
+type pendingEvent struct {
+	eventType string
+	path      string
+	gen       uint64
+}
+
 type watchEntry struct {
-	watch    *model.FileWatch
-	watcher  *fsnotify.Watcher
-	roots    []string
-	mu       sync.Mutex
-	lastSeen map[string]time.Time
-	done     chan struct{}
-	once     sync.Once
+	watch   *model.FileWatch
+	watcher *fsnotify.Watcher
+	roots   []string
+	mu      sync.Mutex
+	// pending holds the last qualifying event per path while its trailing
+	// debounce window is open; timers fire exactly one run per path once the
+	// path has been quiet for watch.Debounce seconds. genSeq numbers every
+	// schedule so stale timer callbacks are recognisable.
+	pending map[string]*pendingEvent
+	timers  map[string]*time.Timer
+	genSeq  uint64
+	done    chan struct{}
+	once    sync.Once
 	// sizeStates is only touched by the sizeLoop goroutine, one entry per root.
 	sizeStates map[string]*sizeState
 }
@@ -76,9 +92,10 @@ func (m *WatchManager) Start(watch *model.FileWatch, handle func(*model.FileWatc
 		watch: watch,
 		roots: splitPaths(watch.Paths),
 		done:  make(chan struct{}),
-		// lastSeen stays empty so the very first event for any path after
-		// registration is never suppressed by the debounce window.
-		lastSeen:   make(map[string]time.Time),
+		// pending/timers start empty so the very first event for any path is
+		// scheduled normally.
+		pending:    make(map[string]*pendingEvent),
+		timers:     make(map[string]*time.Timer),
 		sizeStates: make(map[string]*sizeState),
 	}
 
@@ -152,6 +169,17 @@ func (m *WatchManager) IsWatching(id uint) bool {
 func (e *watchEntry) close() {
 	e.once.Do(func() {
 		close(e.done)
+		// Drop armed trailing-debounce timers and pending events: nothing may
+		// fire after the watcher is gone.
+		e.mu.Lock()
+		for p, tm := range e.timers {
+			tm.Stop()
+			delete(e.timers, p)
+		}
+		for p := range e.pending {
+			delete(e.pending, p)
+		}
+		e.mu.Unlock()
 		if e.watcher != nil {
 			_ = e.watcher.Close()
 		}
@@ -277,7 +305,7 @@ func (e *watchEntry) checkSizes(handle func(*model.FileWatch, string, string)) {
 }
 
 // loop consumes fsnotify events for the lifetime of the watcher. It filters by
-// the task's configured event types and applies the debounce window before
+// the task's configured event types and applies the trailing debounce before
 // invoking handle.
 func (e *watchEntry) loop(handle func(*model.FileWatch, string, string)) {
 	defer e.close()
@@ -314,18 +342,16 @@ func (e *watchEntry) loop(handle func(*model.FileWatch, string, string)) {
 					_ = addWatchPath(e.watcher, true, ev.Name)
 				}
 			}
-			// apply per-path debounce so a burst of events for the same file
-			// (e.g. a busy log being written) collapses into a single run,
-			// while distinct files still trigger independently.
+			// Trailing debounce: events for the same path keep postponing the
+			// run; it fires exactly once, Debounce seconds after the last
+			// event for that path. This is what makes a big file's long write
+			// burst collapse into a single run after the copy settles instead
+			// of firing once per second. Distinct paths debounce
+			// independently. Debounce == 0 keeps the old behaviour: every
+			// accepted event triggers immediately.
 			if e.watch.Debounce > 0 {
-				e.mu.Lock()
-				now := time.Now()
-				if last, ok := e.lastSeen[ev.Name]; ok && now.Sub(last) < time.Duration(e.watch.Debounce)*time.Second {
-					e.mu.Unlock()
-					continue
-				}
-				e.lastSeen[ev.Name] = now
-				e.mu.Unlock()
+				e.scheduleTrailing(eventType, ev.Name, handle)
+				continue
 			}
 			// if a configured root path itself disappeared, re-add it in the
 			// background so the watch resumes when it comes back
@@ -342,6 +368,51 @@ func (e *watchEntry) loop(handle func(*model.FileWatch, string, string)) {
 			return
 		}
 	}
+}
+
+// scheduleTrailing records the event as pending for path and (re)arms the
+// trailing timer. Every new event for the path pushes the run further into
+// the future, so a continuous burst produces exactly one run once the path
+// has been quiet for watch.Debounce seconds.
+func (e *watchEntry) scheduleTrailing(eventType, path string, handle func(*model.FileWatch, string, string)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	select {
+	case <-e.done:
+		return
+	default:
+	}
+	e.genSeq++
+	gen := e.genSeq
+	e.pending[path] = &pendingEvent{eventType: eventType, path: path, gen: gen}
+	if tm, ok := e.timers[path]; ok {
+		tm.Stop()
+	}
+	e.timers[path] = time.AfterFunc(time.Duration(e.watch.Debounce)*time.Second, func() {
+		e.firePending(path, gen, handle)
+	})
+}
+
+// firePending runs the coalesced event for one path when its trailing window
+// finally expires. gen must match the pending entry: if a newer event has
+// been scheduled in the meantime (or the entry was cleared on close) the
+// stale callback is discarded without firing.
+func (e *watchEntry) firePending(path string, gen uint64, handle func(*model.FileWatch, string, string)) {
+	e.mu.Lock()
+	pe := e.pending[path]
+	if pe == nil || pe.gen != gen {
+		e.mu.Unlock()
+		return
+	}
+	delete(e.pending, path)
+	delete(e.timers, path)
+	e.mu.Unlock()
+	select {
+	case <-e.done:
+		return
+	default:
+	}
+	handle(e.watch, pe.eventType, pe.path)
 }
 
 // matchEvent translates an fsnotify.Op into the configured event name, or ""

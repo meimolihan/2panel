@@ -3370,7 +3370,7 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   "默认 none": "Default none",
   "默认 5": "Default 5",
   "默认 7": "Default 7",
-  "默认 1，抑制同一文件在该间隔内的重复触发": "Default 1 — suppresses repeated events for the same file within this window",
+  "默认 1；同一文件持续产生事件时不断推迟，静默该秒数后只触发一次": "Default 1 — events keep postponing the run; fires once after the file stays quiet this many seconds",
   "留空表示 0": "Leave empty for 0",
   "留空表示不限制": "Leave empty for no limit",
   "cron 表达式（如 0 2 * * *）或 @every 5m": "Cron expression (e.g. 0 2 * * *) or @every 5m",
@@ -4058,7 +4058,7 @@ echo 'hello 2panel'"></textarea>
         </div>
         <div class="form-row">
           <label data-i18n="去抖间隔（秒）">去抖间隔（秒）</label>
-          <input type="text" id="wf_debounce" placeholder="默认 1，抑制同一文件在该间隔内的重复触发" data-i18n-ph="默认 1，抑制同一文件在该间隔内的重复触发">
+          <input type="text" id="wf_debounce" placeholder="默认 1；同一文件持续产生事件时不断推迟，静默该秒数后只触发一次" data-i18n-ph="默认 1；同一文件持续产生事件时不断推迟，静默该秒数后只触发一次">
         </div>
         <div class="form-row">
           <label data-i18n="超时时间（秒）">超时时间（秒）</label>

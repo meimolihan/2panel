@@ -58,9 +58,11 @@ type FileWatch struct {
 	ScriptName string `json:"scriptName"`
 	User       string `json:"user"`
 
-	// Debounce is the minimum gap in seconds between two triggered runs for
-	// the same path, collapsing a burst of events on one file (e.g. an editor
-	// writing repeatedly) into a single run while distinct files still trigger.
+	// Debounce is the trailing-debounce quiet period in seconds: events for
+	// the same path keep postponing the run, which fires exactly once after
+	// the path has been quiet for this long (a long write burst such as a big
+	// file copy collapses into one settled run). 0 disables debouncing so
+	// every accepted event triggers immediately.
 	Debounce uint `json:"debounce"`
 	Timeout  uint `json:"timeout"`
 
