@@ -1,0 +1,31 @@
+{
+  "name": "2Panel · 计划任务管理工具",
+  "short_name": "2Panel",
+  "description": "单二进制自托管计划任务管理器：计划任务、脚本库、文件监控",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F1EEF8",
+  "theme_color": "#0E8FB0",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
