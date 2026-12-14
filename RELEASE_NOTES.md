@@ -1,9 +1,9 @@
-文件监控支持目录大小触发（阈值/变化量，周期统计自动执行脚本）+ 变化方向过滤（只涨/只跌/都触发）与稳定秒数延迟触发
+修复编辑任务/编辑监控的脚本来源下拉未填充脚本库选项
 
 docker pull mobufan/2panel:latest
 
 ```bash
-docker pull mobufan/2panel:v1.3.3
+docker pull mobufan/2panel:v1.3.4
 ```
 
 ```bash
@@ -11,7 +11,7 @@ docker pull ghcr.io/meimolihan/2panel:latest
 ```
 
 ```bash
-docker pull ghcr.io/meimolihan/2panel:v1.3.3
+docker pull ghcr.io/meimolihan/2panel:v1.3.4
 ```
 
 ## 二进制安装
