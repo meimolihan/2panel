@@ -1,9 +1,9 @@
-修复升级后首次登录弹出空白确认框（深链接脏参数：确认框关闭后 ?m=dialogMask 残留，applyDeepLink 盲目恢复空弹窗；现仅恢复有内容填充函数的弹窗，瞬态弹窗不再进 URL）；编辑历史监控任务时默认聚焦实际启用的模式页（仅容量开启落容量监控页）
+修复亮色主题下日志区 ANSI 白色文字不可读（日志区固定暗色背景）；补全执行中心页面中英文翻译。
 
 docker pull mobufan/2panel:latest
 
 ```bash
-docker pull mobufan/2panel:v1.3.8
+docker pull mobufan/2panel:v1.3.9
 ```
 
 ```bash
@@ -11,7 +11,7 @@ docker pull ghcr.io/meimolihan/2panel:latest
 ```
 
 ```bash
-docker pull ghcr.io/meimolihan/2panel:v1.3.8
+docker pull ghcr.io/meimolihan/2panel:v1.3.9
 ```
 
 ## 二进制安装
