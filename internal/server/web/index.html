@@ -6432,6 +6432,8 @@ async function openWatchEdit(id) {
     if (capSw) capSw.checked = data.capacityEnabled !== undefined ? !!data.capacityEnabled : hasSize;
     toggleWatchMode('status');
     toggleWatchMode('capacity');
+    // 编辑历史任务：默认聚焦实际启用的模式页（仅容量监控开启时落在容量页，其余落状态页）
+    switchWatchPane(!(stSw && stSw.checked) && (capSw && capSw.checked) ? 'capacity' : 'status');
     document.getElementById('wf_script').value = data.script || '';
     if (data.scriptName) {
       document.querySelector('input[name="watchScriptMode"][value="library"]').checked = true;
