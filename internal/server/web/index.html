@@ -5061,11 +5061,15 @@ async function restartApp() {
   setTimeout(check, 1000);
 }
 
-document.getElementById('dialogInput').addEventListener('keydown', e => {
-  if (e.key === 'Enter') { e.preventDefault(); submitDialog(); }
-});
+try {
+  document.getElementById('dialogInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); submitDialog(); }
+  });
+} catch (e) {}
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && document.getElementById('dialogMask').classList.contains('show')) closeDialog();
+  try {
+    if (e.key === 'Escape' && document.getElementById('dialogMask').classList.contains('show')) closeDialog();
+  } catch (err) {}
 });
 
 /* ---------- 加载态：按钮 spinner + 列表骨架屏 ---------- */
@@ -6799,6 +6803,8 @@ function enterApp() {
   document.getElementById('userInfo').style.display = '';
   document.getElementById('userMenu').style.display = '';
   loadList(1);
+  // 进入主界面后补显新手引导
+  if (typeof window.notifyAuthedForGuide === 'function') { try { window.notifyAuthedForGuide(); } catch (e) {} }
   // 页脚显示当前版本
   request('/api/version', 'POST', {})
     .then(v => {
@@ -6987,19 +6993,24 @@ async function doChangePwd() {
   setBtnLoading('pwdSubmit', false);
 }
 
-document.getElementById('p_new').addEventListener('input', onPwdInput);
-document.getElementById('p_confirm').addEventListener('input', validatePwd);
+// 顶层 DOM 绑定必须容错：任一元素缺失若抛错会中断整个脚本块，导致 boot() 不执行、splash 永不移除
+try { document.getElementById('p_new').addEventListener('input', onPwdInput); } catch (e) {}
+try { document.getElementById('p_confirm').addEventListener('input', validatePwd); } catch (e) {}
 ['p_old', 'p_new', 'p_confirm'].forEach(id => {
-  document.getElementById(id).addEventListener('keydown', e => {
-    if (e.key === 'Enter') doChangePwd();
+  try {
+    document.getElementById(id).addEventListener('keydown', e => {
+      if (e.key === 'Enter') doChangePwd();
+    });
+  } catch (e) {}
+});
+
+try {
+  document.getElementById('loginPwd').addEventListener('keydown', e => {
+    if (e.key === 'Enter') doLogin();
   });
-});
+} catch (e) {}
 
-document.getElementById('loginPwd').addEventListener('keydown', e => {
-  if (e.key === 'Enter') doLogin();
-});
-
-document.getElementById('f_spec').addEventListener('input', e => calcNext(e.target.value));
+try { document.getElementById('f_spec').addEventListener('input', e => calcNext(e.target.value)); } catch (e) {}
 
 /* ---------- 返回顶部按钮：滚动超过阈值后浮现 ---------- */
 (function () {
@@ -7023,6 +7034,11 @@ document.getElementById('f_spec').addEventListener('input', e => calcNext(e.targ
     s.classList.add('hide');
     setTimeout(() => s.classList.add('remove'), 400);
   }, 300);
+  // 兜底：即使上面的移除逻辑异常，3 秒后也强制移除 splash，避免整页卡死在启动屏
+  setTimeout(() => {
+    const s = document.getElementById('splash');
+    if (s) { s.classList.add('hide'); s.classList.add('remove'); }
+  }, 3000);
 })();
 </script>
 
@@ -7558,28 +7574,53 @@ const ThemeSwitch = (function () {
     { t: '别忘了初始化密码', d: '首次登录请在右上角「修改密码」里更换初始密码。右上角的按钮还能切换明暗主题与界面语言。' }
   ];
   var guideIdx = 0;
+  var guidePending = false;
   function guideShow(i) {
     guideIdx = i;
     var m = document.getElementById('guideMask');
+    if (!m) return;
     if (i >= GUIDE.length) { m.style.display = 'none'; lsSet('2p.guideDone', '1'); return; }
+    var stepEl = document.getElementById('guideStep');
+    var titleEl = document.getElementById('guideTitle');
+    var descEl = document.getElementById('guideDesc');
+    var prevEl = document.getElementById('guidePrev');
+    var nextEl = document.getElementById('guideNext');
+    if (!stepEl || !titleEl || !descEl || !prevEl || !nextEl) return;
+    // 先填内容再显示，避免出现空白卡片
+    stepEl.textContent = (i + 1) + ' / ' + GUIDE.length;
+    titleEl.textContent = GUIDE[i].t;
+    descEl.textContent = GUIDE[i].d;
+    prevEl.style.display = i === 0 ? 'none' : '';
+    nextEl.textContent = i === GUIDE.length - 1 ? '完成' : '下一步';
     m.style.display = 'flex';
-    document.getElementById('guideStep').textContent = (i + 1) + ' / ' + GUIDE.length;
-    document.getElementById('guideTitle').textContent = GUIDE[i].t;
-    document.getElementById('guideDesc').textContent = GUIDE[i].d;
-    document.getElementById('guidePrev').style.display = i === 0 ? 'none' : '';
-    document.getElementById('guideNext').textContent = i === GUIDE.length - 1 ? '完成' : '下一步';
+  }
+  function guideMaybeShow() {
+    if (lsGet('2p.guideDone') === '1') return;
+    // 仅在进入主界面后展示，避免盖在登录页上被当成“空白引导页”
+    if (document.documentElement.getAttribute('data-authed') !== '1') { guidePending = true; return; }
+    guidePending = false;
+    guideShow(0);
   }
   window.initGuide = function () {
     var m = document.getElementById('guideMask');
     if (!m || lsGet('2p.guideDone') === '1') return;
-    document.getElementById('guideNext').onclick = function () { guideShow(guideIdx + 1); };
-    document.getElementById('guidePrev').onclick = function () { guideShow(Math.max(0, guideIdx - 1)); };
-    document.getElementById('guideSkip').onclick = function () { guideShow(GUIDE.length); };
-    setTimeout(function () { guideShow(0); }, 600);
+    var prev = document.getElementById('guidePrev');
+    var next = document.getElementById('guideNext');
+    var skip = document.getElementById('guideSkip');
+    if (!prev || !next || !skip) return;
+    next.onclick = function () { guideShow(guideIdx + 1); };
+    prev.onclick = function () { guideShow(Math.max(0, guideIdx - 1)); };
+    skip.onclick = function () { guideShow(GUIDE.length); };
+    setTimeout(guideMaybeShow, 600);
+  };
+  // 登录进入主界面后补显引导（enterApp 调用）
+  window.notifyAuthedForGuide = function () {
+    if (lsGet('2p.guideDone') === '1') return;
+    setTimeout(guideMaybeShow, 300);
   };
 
   /* ---------------- 启动 ---------------- */
-  window.addEventListener('load', function () {
+  function startUp() {
     setTimeout(function () {
       try { initCmdk(); } catch (e) {}
       try { initCronViz(); } catch (e) {}
@@ -7588,7 +7629,10 @@ const ThemeSwitch = (function () {
       try { applyDeepLink(); } catch (e) {}
       try { syncURL(); } catch (e) {}
     }, 120);
-  });
+  }
+  // readyState 兜底：脚本晚于 load 执行时也能启动（否则引导永不弹出）
+  if (document.readyState === 'complete') startUp();
+  else window.addEventListener('load', startUp);
 })();
 </script>
 <script src="/enhance.js"></script>
