@@ -1,9 +1,9 @@
-修复亮色主题下日志区 ANSI 白色文字不可读（日志区固定暗色背景）；补全执行中心页面中英文翻译。
+修复 Web 备份恢复时脚本版本快照丢失的问题，恢复后版本历史/Diff/回滚恢复正常。
 
 docker pull mobufan/2panel:latest
 
 ```bash
-docker pull mobufan/2panel:v1.3.9
+docker pull mobufan/2panel:v1.4.0
 ```
 
 ```bash
@@ -11,7 +11,7 @@ docker pull ghcr.io/meimolihan/2panel:latest
 ```
 
 ```bash
-docker pull ghcr.io/meimolihan/2panel:v1.3.9
+docker pull ghcr.io/meimolihan/2panel:v1.4.0
 ```
 
 ## 二进制安装
