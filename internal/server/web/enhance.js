@@ -117,33 +117,40 @@
     if (q('abcWatchAdvanced')) return;
     var host = q('watchEditMask');
     if (!host) return;
-    var block = h('<div id="abcWatchAdvanced">' +
-      '<div class="abc-section">监控规则（B）</div>' +
-      '<div class="abc-grid">' +
-      '<div class="form-row"><label>递归子目录</label><div class="abc-checks"><label><input id="abc_w_recursive" type="checkbox" checked> 开启</label></div></div>' +
-      '<div class="form-row"><label>稳定等待（秒）</label><input id="abc_w_stable" type="number" min="0" max="120"></div>' +
-      '<div class="form-row"><label>并发/排队上限</label><input id="abc_w_queue" type="number" min="1" max="64"></div>' +
-      '<div class="form-row"><label>忽略隐藏文件</label><div class="abc-checks"><label><input id="abc_w_hidden" type="checkbox" checked> 忽略</label></div></div>' +
-      '<div class="form-row"><label>最小文件（字节）</label><input id="abc_w_min" type="number" min="0"></div>' +
-      '<div class="form-row"><label>最大文件（字节）</label><input id="abc_w_max" type="number" min="0"></div>' +
-      '</div>' +
-      '<div class="form-row"><label>包含 Glob（每行一条）</label><textarea id="abc_w_include" placeholder="**/*.log" style="min-height:60px"></textarea></div>' +
-      '<div class="form-row"><label>排除 Glob（每行一条）</label><textarea id="abc_w_exclude" placeholder="*.tmp / **/.git/**" style="min-height:60px"></textarea></div>' +
-      '<div class="abc-section">目录大小触发（可选）</div>' +
-      '<div class="abc-grid">' +
-      '<div class="form-row"><label>大小阈值（达到即触发）</label><div class="abc-checks"><input id="abc_w_sizeThreshold" type="number" min="0" step="any" placeholder="留空关闭" style="width:110px"><select id="abc_w_sizeThresholdUnit"><option value="mb">MB</option><option value="gb">GB</option></select></div></div>' +
-      '<div class="form-row"><label>变化阈值（波动即触发）</label><div class="abc-checks"><input id="abc_w_sizeDelta" type="number" min="0" step="any" placeholder="留空关闭" style="width:110px"><select id="abc_w_sizeDeltaUnit"><option value="mb">MB</option><option value="gb">GB</option></select></div></div>' +
-      '<div class="form-row"><label>变化方向</label><select id="abc_w_sizeDeltaDir"><option value="any">增加/减少都触发</option><option value="up">只增加触发（减少不触发）</option><option value="down">只减少触发（增加不触发）</option></select></div>' +
-      '<div class="form-row"><label>稳定秒数（稳定后才触发）</label><input id="abc_w_sizeStable" type="number" min="0" max="86400" placeholder="0=满足即触发"></div>' +
-      '<div class="form-row"><label>检查间隔（秒）</label><input id="abc_w_sizeInterval" type="number" min="10" max="86400"></div>' +
-      '</div>' +
-      '<div class="abc-mini">周期性统计监控路径下的目录大小（按隐藏/包含/排除规则求和，不套用单文件大小过滤）：达到大小阈值、或相对上次触发的变化达到阈值时，自动执行脚本（WATCH_EVENT=size-threshold / size-delta）。变化方向可限定只涨/只跌触发（对应模式下反方向波动不触发，参考点自动跟随谷/峰值）；稳定秒数要求大小持续不变该时长后才触发，过滤拷贝中的瞬时毛刺。可只填其一，也可同时填写；留空则关闭大小监控。</div>' +
-      '<div class="abc-grid"><div class="form-row"><label>通知事件</label><input id="abc_w_notify" placeholder="success,failure,retry,recovery"></div>' +
-      '<div class="form-row"><label>通知渠道 ID</label><input id="abc_w_channels" placeholder="留空=全部"></div></div>' +
-      '</div>');
-    var hint = host.querySelector('.hint');
-    if (hint && hint.parentElement) hint.parentElement.appendChild(block);
-    else host.querySelector('.modal-body').appendChild(block);
+    var statusPane = q('watchPaneStatus');
+    if (statusPane) {
+      statusPane.appendChild(h('<div class="abc-grid">' +
+        '<div class="form-row"><label>稳定等待（秒）</label><input id="abc_w_stable" type="number" min="0" max="120"></div>' +
+        '<div class="form-row"><label>最小文件（字节）</label><input id="abc_w_min" type="number" min="0"></div>' +
+        '<div class="form-row"><label>最大文件（字节）</label><input id="abc_w_max" type="number" min="0"></div>' +
+        '</div>'));
+    }
+    var capPane = q('watchPaneCapacity');
+    if (capPane) {
+      capPane.appendChild(h('<div class="abc-grid">' +
+        '<div class="form-row"><label>大小阈值（达到即触发）</label><div class="abc-checks"><input id="abc_w_sizeThreshold" type="number" min="0" step="any" placeholder="留空关闭" style="width:110px"><select id="abc_w_sizeThresholdUnit"><option value="mb">MB</option><option value="gb">GB</option></select></div></div>' +
+        '<div class="form-row"><label>变化阈值（波动即触发）</label><div class="abc-checks"><input id="abc_w_sizeDelta" type="number" min="0" step="any" placeholder="留空关闭" style="width:110px"><select id="abc_w_sizeDeltaUnit"><option value="mb">MB</option><option value="gb">GB</option></select></div></div>' +
+        '<div class="form-row"><label>变化方向</label><select id="abc_w_sizeDeltaDir"><option value="any">增加/减少都触发</option><option value="up">只增加触发（减少不触发）</option><option value="down">只减少触发（增加不触发）</option></select></div>' +
+        '<div class="form-row"><label>稳定秒数（稳定后才触发）</label><input id="abc_w_sizeStable" type="number" min="0" max="86400" placeholder="0=满足即触发"></div>' +
+        '<div class="form-row"><label>检查间隔（秒）</label><input id="abc_w_sizeInterval" type="number" min="10" max="86400"></div>' +
+        '</div>' +
+        '<div class="abc-mini">周期性统计监控路径下的目录大小（按隐藏/包含/排除规则求和，不套用单文件大小过滤）：达到大小阈值、或相对上次触发的变化达到阈值时，自动执行脚本（WATCH_EVENT=size-threshold / size-delta）。变化方向可限定只涨/只跌触发（对应模式下反方向波动不触发，参考点自动跟随谷/峰值）；稳定秒数要求大小持续不变该时长后才触发，过滤拷贝中的瞬时毛刺。可只填其一，也可同时填写；留空则关闭大小监控。</div>'));
+    }
+    var ruleBox = q('watchRuleAdvanced');
+    if (ruleBox) {
+      ruleBox.appendChild(h('<div id="abcWatchAdvanced">' +
+        '<div class="abc-section">路径与运行规则</div>' +
+        '<div class="abc-grid">' +
+        '<div class="form-row"><label>递归子目录</label><div class="abc-checks"><label><input id="abc_w_recursive" type="checkbox" checked> 开启</label></div></div>' +
+        '<div class="form-row"><label>忽略隐藏文件</label><div class="abc-checks"><label><input id="abc_w_hidden" type="checkbox" checked> 忽略</label></div></div>' +
+        '<div class="form-row"><label>并发/排队上限</label><input id="abc_w_queue" type="number" min="1" max="64"></div>' +
+        '</div>' +
+        '<div class="form-row"><label>包含 Glob（每行一条）</label><textarea id="abc_w_include" placeholder="**/*.log" style="min-height:60px"></textarea></div>' +
+        '<div class="form-row"><label>排除 Glob（每行一条）</label><textarea id="abc_w_exclude" placeholder="*.tmp / **/.git/**" style="min-height:60px"></textarea></div>' +
+        '<div class="abc-grid"><div class="form-row"><label>通知事件</label><input id="abc_w_notify" placeholder="success,failure,retry,recovery"></div>' +
+        '<div class="form-row"><label>通知渠道 ID</label><input id="abc_w_channels" placeholder="留空=全部"></div></div>' +
+        '</div>'));
+    }
   }
 
   function injectScriptAdvanced() {

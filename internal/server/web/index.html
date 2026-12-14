@@ -3185,6 +3185,8 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   "「执行间隔」：失败后自动重试的等待秒数；「超时时间」：超过该时长自动终止任务；「保留份数」：执行记录及日志保留份数，仅保留最近 N 条记录与其日志文件（0 表示全部保留）。": "\"Retry interval\": seconds to wait before retrying after a failure; \"Timeout\": terminate the task after this many seconds; \"Retain copies\": how many run records and log files to keep (0 keeps all).",
   "新增监控": "New watch",
   "编辑监控": "Edit watch",
+  "状态监控": "Status watch",
+  "容量监控": "Capacity watch",
   "删除文件监控": "Delete file watch",
   "请填写监控名称": "Enter a watch name",
   "请填写监控路径": "Enter a watched path",
@@ -3192,7 +3194,7 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   "请至少选择一种触发事件或大小阈值": "Pick at least one trigger event or size threshold",
   "去抖间隔（秒）": "Debounce (seconds)",
   "监控目录或文件的变化；多个路径用逗号分隔，如 /etc/nginx/nginx.conf, /data/conf。": "Changes in watched files or directories; separate multiple paths with commas, e.g. /etc/nginx/nginx.conf, /data/conf.",
-  "脚本内可用环境变量：$WATCH_PATH（触发的事件路径）、$WATCH_EVENT（事件类型：write / create / remove）。": "Environment variables available to the script: $WATCH_PATH (event path) and $WATCH_EVENT (write / create / remove).",
+  "脚本内可用环境变量：$WATCH_PATH（触发的事件路径）、$WATCH_EVENT（事件类型：write / create / remove / size-threshold / size-delta）。": "Environment variables available to the script: $WATCH_PATH (event path) and $WATCH_EVENT (write / create / remove / size-threshold / size-delta).",
   "启用任务": "Enable task",
   "停用任务": "Disable task",
   "启用监控": "Enable watch",
@@ -4036,14 +4038,27 @@ echo 'hello 2panel'"></textarea>
         <input type="text" id="wf_paths" placeholder="目录或文件，多个用逗号分隔，如 /data/conf" data-i18n-ph="目录或文件，多个用逗号分隔，如 /data/conf">
         <div class="hint" data-i18n="监控目录或文件的变化；多个路径用逗号分隔，如 /etc/nginx/nginx.conf, /data/conf。">监控目录或文件的变化；多个路径用逗号分隔，如 /etc/nginx/nginx.conf, /data/conf。</div>
       </div>
-      <div class="form-row">
-        <label data-i18n="触发事件">触发事件</label>
-        <div class="spec-toggle">
-          <label><input type="checkbox" id="wf_ev_write" checked> 写入 (write)</label>
-          <label><input type="checkbox" id="wf_ev_create" checked> 创建 (create)</label>
-          <label><input type="checkbox" id="wf_ev_remove"> 删除 (remove)</label>
+      <div class="tabs" id="watchModeTabs">
+        <button type="button" class="tab active" data-pane="status" onclick="switchWatchPane('status')" data-i18n="状态监控">状态监控</button>
+        <button type="button" class="tab" data-pane="capacity" onclick="switchWatchPane('capacity')" data-i18n="容量监控">容量监控</button>
+      </div>
+      <div id="watchPaneStatus">
+        <div class="form-row">
+          <label data-i18n="触发事件">触发事件</label>
+          <div class="spec-toggle">
+            <label><input type="checkbox" id="wf_ev_write" checked> 写入 (write)</label>
+            <label><input type="checkbox" id="wf_ev_create" checked> 创建 (create)</label>
+            <label><input type="checkbox" id="wf_ev_remove"> 删除 (remove)</label>
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="form-row">
+            <label data-i18n="去抖间隔（秒）">去抖间隔（秒）</label>
+            <input type="text" id="wf_debounce" placeholder="默认 1；同一文件持续产生事件时不断推迟，静默该秒数后只触发一次" data-i18n-ph="默认 1；同一文件持续产生事件时不断推迟，静默该秒数后只触发一次">
+          </div>
         </div>
       </div>
+      <div id="watchPaneCapacity" style="display:none"></div>
       <div class="form-grid">
         <div class="form-row">
           <label data-i18n="执行器">执行器</label>
@@ -4055,10 +4070,6 @@ echo 'hello 2panel'"></textarea>
             <select id="wf_user" style="flex:1"><option value="" data-i18n="加载中…">加载中…</option></select>
             <button type="button" class="btn small" onclick="loadAccounts('wf_user')" data-i18n="刷新">刷新</button>
           </div>
-        </div>
-        <div class="form-row">
-          <label data-i18n="去抖间隔（秒）">去抖间隔（秒）</label>
-          <input type="text" id="wf_debounce" placeholder="默认 1；同一文件持续产生事件时不断推迟，静默该秒数后只触发一次" data-i18n-ph="默认 1；同一文件持续产生事件时不断推迟，静默该秒数后只触发一次">
         </div>
         <div class="form-row">
           <label data-i18n="超时时间（秒）">超时时间（秒）</label>
@@ -4089,8 +4100,9 @@ echo 'hello 2panel'"></textarea>
         </div>
       </div>
       <div class="form-row">
-        <div class="hint" data-i18n="脚本内可用环境变量：$WATCH_PATH（触发的事件路径）、$WATCH_EVENT（事件类型：write / create / remove）。">脚本内可用环境变量：$WATCH_PATH（触发的事件路径）、$WATCH_EVENT（事件类型：write / create / remove）。</div>
+        <div class="hint" data-i18n="脚本内可用环境变量：$WATCH_PATH（触发的事件路径）、$WATCH_EVENT（事件类型：write / create / remove / size-threshold / size-delta）。">脚本内可用环境变量：$WATCH_PATH（触发的事件路径）、$WATCH_EVENT（事件类型：write / create / remove / size-threshold / size-delta）。</div>
       </div>
+      <div id="watchRuleAdvanced"></div>
     </div>
     <div class="modal-foot">
       <button class="btn" onclick="closeWatchEdit()" data-i18n="取消">取消</button>
@@ -6333,6 +6345,7 @@ function resetWatchForm() {
   const inputMode = document.querySelector('input[name="watchScriptMode"][value="input"]');
   if (inputMode) inputMode.checked = true;
   toggleWatchScriptMode();
+  switchWatchPane('status');
 }
 
 async function openWatchCreate() {
@@ -6384,6 +6397,17 @@ function toggleWatchScriptMode() {
   const mode = document.querySelector('input[name="watchScriptMode"]:checked').value;
   document.getElementById('watchScriptInputBox').style.display = mode === 'input' ? 'block' : 'none';
   document.getElementById('watchScriptLibraryBox').style.display = mode === 'library' ? 'block' : 'none';
+}
+
+/* 监控弹窗双模式 Tab：状态监控 / 容量监控，仅显隐互不干扰（两组值各自保留） */
+function switchWatchPane(pane) {
+  const status = document.getElementById('watchPaneStatus');
+  const cap = document.getElementById('watchPaneCapacity');
+  if (status) status.style.display = pane === 'status' ? 'block' : 'none';
+  if (cap) cap.style.display = pane === 'capacity' ? 'block' : 'none';
+  document.querySelectorAll('#watchModeTabs .tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.pane === pane);
+  });
 }
 
 async function saveWatch() {
