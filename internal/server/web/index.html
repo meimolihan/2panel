@@ -5451,8 +5451,9 @@ function resetForm() {
   toggleTypeFields();
 }
 
-function openCreate() {
+async function openCreate() {
   resetForm();
+  if (!scriptOptionsCache.length) await refreshScriptOptions();
   fillScriptOptions();
   document.getElementById('editTitle').textContent = t("新增任务");
   document.getElementById('editMask').classList.add('show');
@@ -5462,6 +5463,8 @@ async function openEdit(id) {
   try {
     const data = await request(API + '/load/info', 'POST', { id });
     resetForm();
+    if (!scriptOptionsCache.length) await refreshScriptOptions();
+    fillScriptOptions();
     editingID = data.id;
     document.getElementById('f_name').value = data.name || '';
     document.getElementById('f_type').value = data.type || 'shell';
@@ -6071,8 +6074,8 @@ async function refreshScriptOptions() {
   } catch (e) { scriptOptionsCache = []; }
 }
 
-function fillScriptOptions() {
-  const sel = document.getElementById('f_scriptName');
+function fillScriptOptions(selId) {
+  const sel = document.getElementById(selId || 'f_scriptName');
   sel.innerHTML = scriptOptionsCache.length
     ? scriptOptionsCache.map(s => `<option value="${escAttr(s.name)}">${esc(s.name)}</option>`).join('')
     : '<option value="">' + t('（脚本库为空，请先新增脚本）') + '</option>';
@@ -6331,12 +6334,10 @@ function resetWatchForm() {
   toggleWatchScriptMode();
 }
 
-function openWatchCreate() {
+async function openWatchCreate() {
   resetWatchForm();
-  const sel = document.getElementById('wf_scriptName');
-  sel.innerHTML = scriptOptionsCache.length
-    ? scriptOptionsCache.map(s => `<option value="${escAttr(s.name)}">${esc(s.name)}</option>`).join('')
-    : '<option value="">' + t('（脚本库为空，请先新增脚本）') + '</option>';
+  if (!scriptOptionsCache.length) await refreshScriptOptions();
+  fillScriptOptions('wf_scriptName');
   document.getElementById('watchEditTitle').textContent = t("新增监控");
   document.getElementById('watchEditMask').classList.add('show');
 }
@@ -6345,6 +6346,8 @@ async function openWatchEdit(id) {
   try {
     const data = await request(WATCH_API + '/load/info', 'POST', { id });
     resetWatchForm();
+    if (!scriptOptionsCache.length) await refreshScriptOptions();
+    fillScriptOptions('wf_scriptName');
     editingWatchID = data.id;
     document.getElementById('wf_name').value = data.name || '';
     document.getElementById('wf_paths').value = (data.paths || []).join(', ');
