@@ -3004,6 +3004,44 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   outline: none !important;
   border-color: transparent !important;
 }
+
+
+/* ===== 弹窗标题图标：统一对齐 + 危险态配色 ===== */
+/* 标题里的图标与文字要留 8px 间距并垂直居中；此前只有 pwdModal / backupMask
+   两个弹窗配了这条规则，barkMask / updateMask / editMask 等都缺，导致
+   图标紧贴文字或上下不居中。 */
+.pwd-modal .modal-head h3,
+#backupMask .modal-head h3,
+#barkMask .modal-head h3,
+#updateMask .modal-head h3,
+#editMask .modal-head h3,
+#watchEditMask .modal-head h3,
+#scriptMask .modal-head h3,
+.dialog-head h3 {
+  display: inline-flex; align-items: center; gap: 8px;
+}
+/* 危险操作（删除 / 清空 / 重启 …）的图标用 error 配色，
+   覆盖赛博朋克层给 .modal-icon 强加的渐变底与外发光。 */
+.modal-icon.is-danger {
+  background: var(--tag-error-bg) !important;
+  color: var(--tag-error-color) !important;
+  box-shadow: none !important;
+}
+
+
+/* ===== 暗色模式 tab 选中态：方案 A（与亮色同款实心渐变） ===== */
+/* 此前 :root:not([data-theme="light"]) 那条 14% 青雾规则特异性更高，
+   把 .tab.active 的 --fx-grad-btn 实心渐变整个替换掉了（渐变属于
+   background-image，background-color 仍是 transparent → 等于没有底色）。
+   这里用同等特异性、更靠后的规则换回实心渐变：
+   暗色与亮色视觉统一，选中/未选底色对比度从 1.08:1 提升到与亮色一致。 */
+:root:not([data-theme="light"]) .tab.active {
+  background-image: var(--fx-grad-btn) !important;
+  color: #fff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .35) !important;
+  box-shadow: 0 4px 16px -4px rgba(112, 64, 184, .75),
+              inset 0 1px 0 rgba(255, 255, 255, .24) !important;
+}
 </style>
 
 <script>
@@ -3884,7 +3922,7 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
 <div class="modal-mask" id="editMask">
   <div class="modal">
     <div class="modal-head">
-      <h3 id="editTitle" data-i18n="新增任务">新增任务</h3>
+      <h3><span class="modal-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span id="editTitle" data-i18n="新增任务">新增任务</span></h3>
       <span class="close" onclick="closeEdit()">✕</span>
     </div>
     <div class="modal-body">
@@ -4005,7 +4043,7 @@ echo 'hello 2panel'"></textarea>
 <div class="modal-mask" id="watchEditMask">
   <div class="modal">
     <div class="modal-head">
-      <h3 id="watchEditTitle" data-i18n="新增监控">新增监控</h3>
+      <h3><span class="modal-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></span><span id="watchEditTitle" data-i18n="新增监控">新增监控</span></h3>
       <span class="close" onclick="closeWatchEdit()">✕</span>
     </div>
     <div class="modal-body">
@@ -4127,7 +4165,7 @@ echo 'hello 2panel'"></textarea>
 <div class="modal-mask" id="scriptMask">
   <div class="modal lg">
     <div class="modal-head">
-      <h3 id="scriptTitle" data-i18n="新增脚本">新增脚本</h3>
+      <h3><span class="modal-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6-6 6 6 6"/><path d="m16 6 6 6-6 6"/></svg></span><span id="scriptTitle" data-i18n="新增脚本">新增脚本</span></h3>
       <span class="close" onclick="closeScript()">✕</span>
     </div>
     <div class="modal-body">
@@ -4409,7 +4447,7 @@ echo 'hello 2panel'"></textarea>
 <div class="modal-mask" id="updateMask">
   <div class="modal sm">
     <div class="modal-head">
-      <h3 data-i18n="版本更新">版本更新</h3>
+      <h3><span class="modal-icon"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></span><span data-i18n="版本更新">版本更新</span></h3>
       <span class="close" onclick="closeUpdate()">✕</span>
     </div>
     <div class="modal-body">
@@ -4430,7 +4468,7 @@ echo 'hello 2panel'"></textarea>
 <div class="dialog-mask" id="dialogMask" onclick="if(event.target===this)closeDialog()">
   <div class="dialog-box">
     <div class="dialog-head">
-      <h3 id="dialogTitle"></h3>
+      <h3><span class="modal-icon" id="dialogIcon" style="display:none"></span><span id="dialogTitle"></span></h3>
       <span class="close" onclick="closeDialog()">✕</span>
     </div>
     <div class="dialog-body">
@@ -4785,8 +4823,20 @@ function toast(msg, type) {
 let dialogResolve = null;
 let dialogMode = 'confirm';
 
+/* ---------- 统一确认框 / 弹窗标题图标 ---------- */
+const DLG_ICON_INFO = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg>';
+const DLG_ICON_DANGER = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3h5A1.5 1.5 0 0 1 16 4.5V6"/><path d="M18.5 6 18 19a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5.5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
+const DLG_ICON_RESTART = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg>';
+
 function openDialog(opts) {
   dialogMode = opts.prompt ? 'prompt' : 'confirm';
+  var ic = document.getElementById('dialogIcon');
+  if (ic) {
+    var raw = opts.icon || (opts.danger ? DLG_ICON_DANGER : DLG_ICON_INFO);
+    ic.innerHTML = raw;
+    ic.className = 'modal-icon' + (opts.danger ? ' is-danger' : '');
+    ic.style.display = raw ? 'inline-flex' : 'none';
+  }
   document.getElementById('dialogTitle').textContent = opts.title || '';
   document.getElementById('dialogMsg').textContent = opts.message || '';
   const field = document.querySelector('#dialogMask .dialog-field');
@@ -4962,6 +5012,7 @@ async function restartApp() {
     title: t("确认重启"),
     message: t("将重启 2Panel 服务，重启期间面板暂时无法访问，重启完成后页面自动刷新。是否继续？"),
     danger: true,
+    icon: DLG_ICON_RESTART,
   });
   if (!ok) return;
   try {
