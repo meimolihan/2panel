@@ -1,9 +1,9 @@
-修复 Web 备份恢复时脚本版本快照丢失的问题，恢复后版本历史/Diff/回滚恢复正常。
+版本更新检查改为加速镜像优先，修复国内网络有时检查不到更新的问题；新增 releases/latest 重定向检查路径，覆盖下载型镜像。
 
 docker pull mobufan/2panel:latest
 
 ```bash
-docker pull mobufan/2panel:v1.4.0
+docker pull mobufan/2panel:v1.4.1
 ```
 
 ```bash
@@ -11,7 +11,7 @@ docker pull ghcr.io/meimolihan/2panel:latest
 ```
 
 ```bash
-docker pull ghcr.io/meimolihan/2panel:v1.4.0
+docker pull ghcr.io/meimolihan/2panel:v1.4.1
 ```
 
 ## 二进制安装
