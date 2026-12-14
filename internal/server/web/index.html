@@ -5308,7 +5308,7 @@ function renderList(items, total) {
       ? `<span class="last-wrap"><span class="tag ${escAttr(item.lastRecordStatus)}">${statusText[item.lastRecordStatus] || esc(item.lastRecordStatus)}</span><div class="last-time" title="${escAttr(item.lastRecordTime || '')}">${esc(relTime(item.lastRecordTime))}</div></span>`
       : `<span title="${escAttr(item.lastRecordTime || '')}">${esc(relTime(item.lastRecordTime))}</span>`;
     tr.innerHTML = `
-      <td class="name ellipsis${lastFailed ? ' failed' : ''}" data-label="任务名称" title="${escAttr(item.name)}">${lastFailed ? '<span class="name-err"></span>' : ''}${esc(item.name)}</td>
+      <td class="name ellipsis${lastFailed ? ' failed' : ''}" data-label="任务名称" title="${escAttr(item.name)}">${lastFailed ? '<span class="name-err"></span>' : ''}${esc(item.name)}<span style="opacity:.45;font-size:11px;margin-left:6px;font-weight:400">#${item.id}</span></td>
       <td data-label="任务开关" style="text-align:right">
         <label class="switch" title="${item.status === 'enabled' ? '停用任务' : '启用任务'}">
           <input type="checkbox" ${item.status === 'enabled' ? 'checked' : ''} onchange="toggleStatus(${item.id}, this.checked)">
@@ -5472,7 +5472,7 @@ async function openEdit(id) {
     document.getElementById('f_timeout').value = data.timeout || '';
     document.getElementById('f_retry').value = data.retryTimes || '';
     document.getElementById('f_retention').value = data.retainCopies || 7;
-    document.getElementById('editTitle').textContent = t("编辑任务");
+    document.getElementById('editTitle').textContent = t("编辑任务") + ' #' + data.id;
     if (data.type === 'shell') {
       const libMode = !!data.scriptName;
       document.querySelector('input[name="scriptMode"][value="' + (libMode ? 'library' : 'input') + '"]').checked = true;
