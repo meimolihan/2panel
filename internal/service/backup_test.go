@@ -9,6 +9,7 @@ import (
 
 	"github.com/2panel-dev/2panel/internal/database"
 	"github.com/2panel-dev/2panel/internal/dto"
+	"github.com/2panel-dev/2panel/internal/model"
 	"github.com/2panel-dev/2panel/internal/notify"
 	"github.com/2panel-dev/2panel/internal/repo"
 	"github.com/2panel-dev/2panel/internal/scheduler"
@@ -101,7 +102,7 @@ func TestReadBackupDBWithoutFilewatchTables(t *testing.T) {
 		t.Fatal("2panel.db missing from backup")
 	}
 
-	cronjobs, _, settings, _, _, _, watches, watchRecords, err := readBackupDB(entry)
+	cronjobs, _, settings, _, _, _, _, watches, watchRecords, err := readBackupDB(entry)
 	if err != nil {
 		t.Fatalf("readBackupDB on pre-filewatch backup failed: %v", err)
 	}
@@ -310,6 +311,30 @@ func TestRestoreZipRoundTrip(t *testing.T) {
 	if err := (&NotifyService{}).SaveConfig(wantBark); err != nil {
 		t.Fatalf("save bark config: %v", err)
 	}
+
+	// Seed a script plus an immutable version snapshot. The script's Version
+	// pointer must stay consistent with the snapshot after a restore.
+	scriptRepo := &repo.ScriptLibraryRepo{}
+	versionRepo := &repo.ScriptVersionRepo{}
+	script := &model.ScriptLibrary{
+		Name:     "versioned-script",
+		Script:   "echo v1",
+		Executor: "sh",
+		Version:  1,
+	}
+	if err := scriptRepo.Create(script); err != nil {
+		t.Fatalf("seed script: %v", err)
+	}
+	if err := versionRepo.Create(&model.ScriptVersion{
+		ScriptID:   script.ID,
+		Version:    1,
+		Name:       script.Name,
+		Script:     "echo v1",
+		ChangeNote: "initial import",
+	}); err != nil {
+		t.Fatalf("seed script version: %v", err)
+	}
+
 	writeFile("log/old.log", "old log")
 	writeFile("task/job/run.sh", "echo old")
 	writeFile("custom/config.json", `{"v":1}`)
@@ -331,6 +356,14 @@ func TestRestoreZipRoundTrip(t *testing.T) {
 	}
 	if err := (&NotifyService{}).SaveConfig(dto.BarkConfig{Enable: false, Key: "stale", Timeout: 5}); err != nil {
 		t.Fatalf("mutate bark: %v", err)
+	}
+	// Drop the snapshot and bump the version pointer; both must be rebuilt
+	// from the backup by RestoreZip.
+	if err := database.DB.Where("1 = 1").Delete(&model.ScriptVersion{}).Error; err != nil {
+		t.Fatalf("delete script versions: %v", err)
+	}
+	if err := scriptRepo.Update(script.ID, map[string]interface{}{"version": 2}); err != nil {
+		t.Fatalf("mutate script version: %v", err)
 	}
 	for _, name := range []string{"log", "task", "custom"} {
 		if err := os.RemoveAll(filepath.Join(dataDir, name)); err != nil {
@@ -373,5 +406,27 @@ func TestRestoreZipRoundTrip(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dataDir, "log/new.log")); !os.IsNotExist(err) {
 		t.Error("log/new.log created after backup should be removed")
+	}
+
+	// The version snapshot and the script's version pointer must both come
+	// back; otherwise version history/diff/rollback silently break after a
+	// restore.
+	versions, err := versionRepo.List(repo.WithByScriptID(script.ID))
+	if err != nil {
+		t.Fatalf("read restored script versions: %v", err)
+	}
+	if len(versions) != 1 {
+		t.Fatalf("script_versions = %d, want 1", len(versions))
+	}
+	gotVersion := versions[0]
+	if gotVersion.Version != 1 || gotVersion.Script != "echo v1" || gotVersion.ChangeNote != "initial import" {
+		t.Errorf("restored snapshot = %+v, want version=1 script=echo v1 note=initial import", gotVersion)
+	}
+	restoredScript, err := scriptRepo.Get(repo.WithByID(script.ID))
+	if err != nil {
+		t.Fatalf("read restored script: %v", err)
+	}
+	if restoredScript.Version != 1 {
+		t.Errorf("script_libraries.version = %d, want 1", restoredScript.Version)
 	}
 }

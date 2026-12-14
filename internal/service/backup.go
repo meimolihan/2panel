@@ -111,7 +111,7 @@ func RestoreZip(zipBytes []byte) error {
 		return fmt.Errorf("备份文件根目录中未找到 %s，可能不是 2Panel 备份", backupDBName)
 	}
 
-	cronjobs, records, settings, scripts, scriptRecords, groups, watches, watchRecords, err := readBackupDB(dbFile)
+	cronjobs, records, settings, scripts, scriptVersions, scriptRecords, groups, watches, watchRecords, err := readBackupDB(dbFile)
 	if err != nil {
 		return err
 	}
@@ -171,7 +171,7 @@ func RestoreZip(zipBytes []byte) error {
 
 	// swap data in a single transaction
 	err = database.DB.Transaction(func(tx *gorm.DB) error {
-		for _, m := range []interface{}{&model.Cronjob{}, &model.JobRecord{}, &model.Setting{}, &model.ScriptLibrary{}, &model.ScriptRecord{}, &model.Group{}, &model.FileWatch{}, &model.FileWatchRecord{}} {
+		for _, m := range []interface{}{&model.Cronjob{}, &model.JobRecord{}, &model.Setting{}, &model.ScriptLibrary{}, &model.ScriptVersion{}, &model.ScriptRecord{}, &model.Group{}, &model.FileWatch{}, &model.FileWatchRecord{}} {
 			if err := tx.Where("1 = 1").Delete(m).Error; err != nil {
 				return err
 			}
@@ -183,6 +183,11 @@ func RestoreZip(zipBytes []byte) error {
 		}
 		if len(scripts) > 0 {
 			if err := tx.Create(&scripts).Error; err != nil {
+				return err
+			}
+		}
+		if len(scriptVersions) > 0 {
+			if err := tx.Create(&scriptVersions).Error; err != nil {
 				return err
 			}
 		}
@@ -342,33 +347,33 @@ func ensureIdle() error {
 
 // readBackupDB extracts 2panel.db from the archive into a temp file and reads
 // every row into memory.
-func readBackupDB(dbFile *zip.File) ([]model.Cronjob, []model.JobRecord, []model.Setting, []model.ScriptLibrary, []model.ScriptRecord, []model.Group, []model.FileWatch, []model.FileWatchRecord, error) {
+func readBackupDB(dbFile *zip.File) ([]model.Cronjob, []model.JobRecord, []model.Setting, []model.ScriptLibrary, []model.ScriptVersion, []model.ScriptRecord, []model.Group, []model.FileWatch, []model.FileWatchRecord, error) {
 	tmp, err := os.CreateTemp("", "2panel-restore-*.db")
 	if err != nil {
-		return nil, nil, nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil, err
 	}
 	defer os.Remove(tmp.Name())
 
 	rc, err := dbFile.Open()
 	if err != nil {
 		tmp.Close()
-		return nil, nil, nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil, err
 	}
 	if _, err := io.Copy(tmp, rc); err != nil {
 		rc.Close()
 		tmp.Close()
-		return nil, nil, nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil, err
 	}
 	rc.Close()
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
-		return nil, nil, nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil, err
 	}
 	tmp.Close()
 
 	bdb, err := gorm.Open(sqlite.Open(tmp.Name()), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
-		return nil, nil, nil, nil, nil, nil, nil, nil, fmt.Errorf("读取备份数据库失败: %v", err)
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil, fmt.Errorf("读取备份数据库失败: %v", err)
 	}
 	defer func() {
 		if sqlDB, e := bdb.DB(); e == nil {
@@ -380,6 +385,7 @@ func readBackupDB(dbFile *zip.File) ([]model.Cronjob, []model.JobRecord, []model
 	var records []model.JobRecord
 	var settings []model.Setting
 	var scripts []model.ScriptLibrary
+	var scriptVersions []model.ScriptVersion
 	var scriptRecords []model.ScriptRecord
 	var groups []model.Group
 	var watches []model.FileWatch
@@ -393,30 +399,33 @@ func readBackupDB(dbFile *zip.File) ([]model.Cronjob, []model.JobRecord, []model
 		return bdb.Find(dst).Error
 	}
 	if err := loadTable(&model.Cronjob{}, &cronjobs); err != nil {
-		return nil, nil, nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil, err
 	}
 	if err := loadTable(&model.JobRecord{}, &records); err != nil {
-		return nil, nil, nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil, err
 	}
 	if err := loadTable(&model.Setting{}, &settings); err != nil {
-		return nil, nil, nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil, err
 	}
 	if err := loadTable(&model.ScriptLibrary{}, &scripts); err != nil {
-		return nil, nil, nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil, err
+	}
+	if err := loadTable(&model.ScriptVersion{}, &scriptVersions); err != nil {
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil, err
 	}
 	if err := loadTable(&model.ScriptRecord{}, &scriptRecords); err != nil {
-		return nil, nil, nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil, err
 	}
 	if err := loadTable(&model.Group{}, &groups); err != nil {
-		return nil, nil, nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil, err
 	}
 	if err := loadTable(&model.FileWatch{}, &watches); err != nil {
-		return nil, nil, nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil, err
 	}
 	if err := loadTable(&model.FileWatchRecord{}, &watchRecords); err != nil {
-		return nil, nil, nil, nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil, err
 	}
-	return cronjobs, records, settings, scripts, scriptRecords, groups, watches, watchRecords, nil
+	return cronjobs, records, settings, scripts, scriptVersions, scriptRecords, groups, watches, watchRecords, nil
 }
 
 // extractDataFiles writes every non-database entry from the archive into dest,
