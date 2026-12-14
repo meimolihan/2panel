@@ -575,8 +575,14 @@
   window.searchExecLogs = async function () {
     try {
       var hits = await window.request('/api/execution/logs/search', 'POST', { query: val('abc_log_query'), limit: 50 });
+      // 日志行常带脚本输出的 ANSI 颜色码（\x1b[38;5;Nm 等），直接 esc() 会把
+      // 转义序列残片显示成乱码；交给 index.html 的 ansiToHtml 渲染为彩色，
+      // 全局缺失时退化为剥离转义序列，保证任何情况下不出现乱码。
+      var render = (typeof window.ansiToHtml === 'function')
+        ? window.ansiToHtml
+        : function (s) { return esc(String(s == null ? '' : s).replace(/\u001b\[[0-9;?]*[A-Za-z@-~]/g, '')); };
       q('abc_logHits').innerHTML = (hits || []).map(function (hit) {
-        return '<div>[' + esc(hit.taskID) + ':' + hit.line + '] ' + esc(hit.text) + '</div>';
+        return '<div>[' + esc(hit.taskID) + ':' + hit.line + '] ' + render(hit.text) + '</div>';
       }).join('') || '没有匹配日志';
     } catch (e) {
       toast(e.message, 'error');
