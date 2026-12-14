@@ -85,13 +85,14 @@ beautify_gh_run() {
     echo -e "${gl_zi}>>> GitHub Actions Release 流水线信息${gl_bai}"
     echo -e "${gl_bufan}————————————————————————————————————————————————${gl_bai}"
 
-    json_data=$(get_gh_run_info "${tag}")
+    # [容错] 本地 gh/jq 不可达时不在赋值处硬退出（set -e 会终止整个脚本）
+    json_data=$(get_gh_run_info "${tag}" 2>/dev/null) || json_data=""
     if [[ -z "$json_data" || "$json_data" == "[]" ]]; then
         echo -e "${gl_hong}[错误] 未获取到本次(${tag})流水线运行记录${reset}"
         echo -e "${gl_bai}可能原因：GitHub Actions 尚未注册该 run，可稍后用以下命令手动查看：${reset}"
         echo -e "${gl_lv}gh run list --workflow=release.yml --branch ${tag}${reset}"
         echo -e "${gl_bufan}————————————————————————————————————————————————${gl_bai}"
-        exit 1
+        return 1
     fi
 
     status=$(echo "$json_data" | jq -r '.[0].status')
@@ -300,7 +301,8 @@ if ! gh workflow run release.yml -f tag="${TAG}" --ref "${TAG}" >/dev/null 2>&1;
     warn "  1. 已执行过 gh auth login 且 token 含 workflow 权限"
     warn "  2. 远端已推送 tag ${TAG}"
     warn "  可手动触发: gh workflow run release.yml -f tag=${TAG} --ref ${TAG}"
-    exit 1
+    # [容错] 不中断：release.yml 已配置 push tags 触发，tag 推送本身会兜底启动流水线
+    warn "  [兜底] tag 已推送，release.yml 的 push:tags 触发器将自动启动流水线"
 fi
 info "✅ 已触发发布流水线，tag=${TAG}"
 
@@ -309,4 +311,5 @@ info "  docker pull mobufan/2panel:${TAG}"
 
 echo -e "${gl_bai}远程安装命令： ${gl_lv}bash -c \"\$(curl -sSL https://raw.githubusercontent.com/meimolihan/2Panel/main/scripts/install.sh)\" -p 8080 -d /var/lib/2panel${gl_bai}"
 
-beautify_gh_run "${TAG}"
+# [容错] 状态面板获取失败不影响发布结果（tag 推送即视为发布流程已启动）
+beautify_gh_run "${TAG}" || warn "本地 gh API 不可达，跳过状态面板；可跟踪: gh run list --workflow=release.yml --branch ${TAG}"

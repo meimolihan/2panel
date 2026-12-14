@@ -7,6 +7,11 @@ on:
         description: '要构建的标签 (例如: v1.0.4)'
         required: true
         type: string
+  # 兜底触发：推送 v* tag 自动启动发布（本地 gh CLI 不可达 api.github.com 时的备用通道）。
+  # RELEASE_TAG 已回退 github.ref_name，两条触发路径共用同一套作业。
+  push:
+    tags:
+      - 'v*'
 
 permissions:
   contents: write
@@ -31,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ format('refs/tags/{0}', github.event.inputs.tag) }}
+          ref: ${{ format('refs/tags/{0}', github.event.inputs.tag || github.ref_name) }}
 
       - name: Validate tag format
         if: github.event_name == 'workflow_dispatch'
@@ -99,7 +104,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ format('refs/tags/{0}', github.event.inputs.tag) }}
+          ref: ${{ format('refs/tags/{0}', github.event.inputs.tag || github.ref_name) }}
 
       - name: Download binaries
         if: needs.build-binaries.outputs.built == 'true'
@@ -146,7 +151,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ format('refs/tags/{0}', github.event.inputs.tag) }}
+          ref: ${{ format('refs/tags/{0}', github.event.inputs.tag || github.ref_name) }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -199,7 +204,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-          ref: ${{ format('refs/tags/{0}', github.event.inputs.tag) }}
+          ref: ${{ format('refs/tags/{0}', github.event.inputs.tag || github.ref_name) }}
 
       - name: Sync to CNB Repository
         if: ${{ env.CNB_TOKEN != '' }}
