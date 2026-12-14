@@ -102,6 +102,15 @@ type FileWatch struct {
 	// being copied. Applies to both threshold and delta triggers.
 	SizeStableSeconds uint `json:"sizeStableSeconds"`
 
+	// StatusEnabled gates the file-event mode (write/create/remove): when off
+	// the fsnotify watcher is not registered at all and event triggers never
+	// fire, while the event configuration itself is kept. CapacityEnabled does
+	// the same for the directory-size mode (threshold / delta poller). The two
+	// switches are independent — either, both or (at save time) at least one
+	// must be on.
+	StatusEnabled   bool `gorm:"default:false" json:"statusEnabled"`
+	CapacityEnabled bool `gorm:"default:false" json:"capacityEnabled"`
+
 	NotifyEvents   string `json:"notifyEvents"`
 	NotifyChannels string `json:"notifyChannels"`
 

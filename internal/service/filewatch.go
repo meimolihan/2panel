@@ -97,6 +97,34 @@ func normalizeSizeDeltaDir(dir string) string {
 	}
 }
 
+// normalizeModeFlags fills the two mode switches for payloads that predate
+// them. A nil flag (field absent from the request) is inferred from the
+// matching trigger configuration so existing API clients keep firing exactly
+// as before (events set -> status mode on, size thresholds set -> capacity
+// mode on). An explicit value is honoured as-is: "both modes off" then fails
+// validation instead of being silently re-enabled.
+func normalizeModeFlags(req *dto.FileWatchOperate) {
+	if req.StatusEnabled == nil {
+		v := len(req.Events) > 0
+		req.StatusEnabled = &v
+	}
+	if req.CapacityEnabled == nil {
+		v := req.SizeThreshold > 0 || req.SizeDelta > 0
+		req.CapacityEnabled = &v
+	}
+}
+
+// modeFlags resolves the two switch pointers after normalizeModeFlags.
+func modeFlags(req dto.FileWatchOperate) (statusOn, capacityOn bool) {
+	if req.StatusEnabled != nil {
+		statusOn = *req.StatusEnabled
+	}
+	if req.CapacityEnabled != nil {
+		capacityOn = *req.CapacityEnabled
+	}
+	return
+}
+
 func (u *FileWatchService) SearchWithPage(search dto.SearchCronjob) (int64, []dto.FileWatchInfo, error) {
 	var opts []repo.DBOption
 	if len(search.Type) != 0 {
@@ -154,6 +182,8 @@ func (u *FileWatchService) toInfo(watch model.FileWatch, record model.FileWatchR
 		SizeInterval:      watch.SizeInterval,
 		SizeDeltaDir:      watch.SizeDeltaDir,
 		SizeStableSeconds: watch.SizeStableSeconds,
+		StatusEnabled:     watch.StatusEnabled,
+		CapacityEnabled:   watch.CapacityEnabled,
 		NotifyEvents:      watch.NotifyEvents,
 		NotifyChannels:    watch.NotifyChannels,
 	}
@@ -230,15 +260,21 @@ func (u *FileWatchService) LoadInfo(id uint) (dto.FileWatchOperate, error) {
 		SizeInterval:      watch.SizeInterval,
 		SizeDeltaDir:      watch.SizeDeltaDir,
 		SizeStableSeconds: watch.SizeStableSeconds,
+		StatusEnabled:     boolPtr(watch.StatusEnabled),
+		CapacityEnabled:   boolPtr(watch.CapacityEnabled),
 		NotifyEvents:      watch.NotifyEvents,
 		NotifyChannels:    watch.NotifyChannels,
 	}, nil
 }
 
+// boolPtr takes the address of a bool for DTO pointer fields.
+func boolPtr(v bool) *bool { return &v }
+
 func (u *FileWatchService) Create(req dto.FileWatchOperate) error {
 	if _, err := fileWatchRepo.Get(repo.WithByName(req.Name)); err == nil {
 		return fmt.Errorf("the file watch name already exists")
 	}
+	normalizeModeFlags(&req)
 	if err := u.validateOperate(req); err != nil {
 		return err
 	}
@@ -268,6 +304,8 @@ func (u *FileWatchService) Create(req dto.FileWatchOperate) error {
 		SizeInterval:      req.SizeInterval,
 		SizeDeltaDir:      normalizeSizeDeltaDir(req.SizeDeltaDir),
 		SizeStableSeconds: req.SizeStableSeconds,
+		StatusEnabled:     *req.StatusEnabled,
+		CapacityEnabled:   *req.CapacityEnabled,
 		NotifyEvents:      req.NotifyEvents,
 		NotifyChannels:    req.NotifyChannels,
 	}
@@ -285,6 +323,7 @@ func (u *FileWatchService) Update(id uint, req dto.FileWatchOperate) error {
 	if err != nil {
 		return fmt.Errorf("file watch not found")
 	}
+	normalizeModeFlags(&req)
 	if err := u.validateOperate(req); err != nil {
 		return err
 	}
@@ -317,6 +356,8 @@ func (u *FileWatchService) Update(id uint, req dto.FileWatchOperate) error {
 		"size_interval":       req.SizeInterval,
 		"size_delta_dir":      normalizeSizeDeltaDir(req.SizeDeltaDir),
 		"size_stable_seconds": req.SizeStableSeconds,
+		"status_enabled":      *req.StatusEnabled,
+		"capacity_enabled":    *req.CapacityEnabled,
 		"notify_events":       normalizeNotifyEvents(req.NotifyEvents),
 		"notify_channels":     req.NotifyChannels,
 	}
@@ -346,6 +387,8 @@ func (u *FileWatchService) Update(id uint, req dto.FileWatchOperate) error {
 	watch.SizeInterval = req.SizeInterval
 	watch.SizeDeltaDir = normalizeSizeDeltaDir(req.SizeDeltaDir)
 	watch.SizeStableSeconds = req.SizeStableSeconds
+	watch.StatusEnabled = *req.StatusEnabled
+	watch.CapacityEnabled = *req.CapacityEnabled
 	watch.NotifyEvents = normalizeNotifyEvents(req.NotifyEvents)
 	watch.NotifyChannels = req.NotifyChannels
 
@@ -693,8 +736,15 @@ func (u *FileWatchService) validateOperate(req dto.FileWatchOperate) error {
 	default:
 		return fmt.Errorf("变化方向无效：%s", req.SizeDeltaDir)
 	}
-	if names == "" && req.SizeThreshold <= 0 && req.SizeDelta <= 0 {
-		return fmt.Errorf("请至少配置一种触发方式：文件事件，或目录大小/变化阈值")
+	statusOn, capacityOn := modeFlags(req)
+	if !statusOn && !capacityOn {
+		return fmt.Errorf("请至少开启一种监控模式（状态监控或容量监控）")
+	}
+	if statusOn && names == "" {
+		return fmt.Errorf("状态监控已开启，请至少选择一种触发事件")
+	}
+	if capacityOn && req.SizeThreshold <= 0 && req.SizeDelta <= 0 {
+		return fmt.Errorf("容量监控已开启，请设置大小阈值或变化阈值")
 	}
 	if len(strings.TrimSpace(req.Script)) == 0 && len(strings.TrimSpace(req.ScriptName)) == 0 {
 		return fmt.Errorf("the shell script is required")

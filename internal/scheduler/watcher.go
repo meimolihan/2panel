@@ -99,9 +99,11 @@ func (m *WatchManager) Start(watch *model.FileWatch, handle func(*model.FileWatc
 		sizeStates: make(map[string]*sizeState),
 	}
 
-	// The fsnotify watcher is only needed when file events are configured;
-	// size-only tasks run without any inotify descriptor.
-	if strings.TrimSpace(watch.Events) != "" {
+	// The fsnotify watcher is only needed when the status mode is enabled and
+	// file events are configured; size-only / capacity-only tasks run without
+	// any inotify descriptor. A disabled mode never observes anything, but its
+	// configuration stays intact for the next time it is switched on.
+	if watch.StatusEnabled && strings.TrimSpace(watch.Events) != "" {
 		watcher, err := fsnotify.NewWatcher()
 		if err != nil {
 			return err
@@ -123,8 +125,9 @@ func (m *WatchManager) Start(watch *model.FileWatch, handle func(*model.FileWatc
 		go entry.loop(handle)
 	}
 
-	// Directory-size trigger poller (threshold / delta), independent of fsnotify.
-	if watch.SizeThreshold > 0 || watch.SizeDelta > 0 {
+	// Directory-size trigger poller (threshold / delta), independent of
+	// fsnotify. Only runs while the capacity mode is switched on.
+	if watch.CapacityEnabled && (watch.SizeThreshold > 0 || watch.SizeDelta > 0) {
 		go entry.sizeLoop(handle)
 	}
 

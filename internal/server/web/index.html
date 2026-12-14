@@ -1256,6 +1256,18 @@ td.name {
 :root { --switch-glow: rgba(127, 199, 155, 0.18); }
 [data-theme="light"] { --switch-glow: rgba(22, 163, 74, 0.28); }
 
+/* --- 监控弹窗：状态/容量模式开关行（方案②） --- */
+.mode-switch-row {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 12px; margin: 2px 0 12px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg-secondary);
+}
+.mode-switch-row .mode-switch-text { flex: 1; min-width: 0; }
+.mode-switch-row .mode-switch-title { font-weight: 600; font-size: 13px; }
+.mode-switch-row .hint { margin-top: 2px; }
+.mode-fields-off { opacity: 0.42; pointer-events: none; user-select: none; }
+
 /* --- 执行中标签：脉冲圆点 --- */
 .tag.running {
   position: relative; padding-left: 20px;
@@ -3187,6 +3199,11 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   "编辑监控": "Edit watch",
   "状态监控": "Status watch",
   "容量监控": "Capacity watch",
+  "监听文件事件（写入/创建/删除）触发脚本；关闭后事件不再触发，配置保留": "Runs the script on file events (write/create/remove). When off, events no longer trigger but the configuration is kept.",
+  "周期统计目录大小，达到大小阈值或变化阈值时触发脚本；关闭后不再检查，配置保留": "Periodically polls directory size and runs the script when a size/delta threshold is reached. When off, polling stops but the configuration is kept.",
+  "请至少开启一种监控模式（状态监控或容量监控）": "Enable at least one monitor mode (status or capacity)",
+  "状态监控已开启，请至少选择一种触发事件": "Status monitor is on — select at least one trigger event",
+  "容量监控已开启，请设置大小阈值或变化阈值": "Capacity monitor is on — set a size threshold or delta threshold",
   "删除文件监控": "Delete file watch",
   "请填写监控名称": "Enter a watch name",
   "请填写监控路径": "Enter a watched path",
@@ -4043,6 +4060,16 @@ echo 'hello 2panel'"></textarea>
         <button type="button" class="tab" data-pane="capacity" onclick="switchWatchPane('capacity')" data-i18n="容量监控">容量监控</button>
       </div>
       <div id="watchPaneStatus">
+        <div class="mode-switch-row">
+          <label class="switch" title="状态监控开关">
+            <input type="checkbox" id="wf_statusEnabled" checked onchange="toggleWatchMode('status')">
+            <span class="track"></span><span class="knob"></span>
+          </label>
+          <div class="mode-switch-text">
+            <div class="mode-switch-title" data-i18n="状态监控">状态监控</div>
+            <div class="hint" data-i18n="监听文件事件（写入/创建/删除）触发脚本；关闭后事件不再触发，配置保留">监听文件事件（写入/创建/删除）触发脚本；关闭后事件不再触发，配置保留</div>
+          </div>
+        </div>
         <div class="form-row">
           <label data-i18n="触发事件">触发事件</label>
           <div class="spec-toggle">
@@ -4058,7 +4085,18 @@ echo 'hello 2panel'"></textarea>
           </div>
         </div>
       </div>
-      <div id="watchPaneCapacity" style="display:none"></div>
+      <div id="watchPaneCapacity" style="display:none">
+        <div class="mode-switch-row">
+          <label class="switch" title="容量监控开关">
+            <input type="checkbox" id="wf_capacityEnabled" onchange="toggleWatchMode('capacity')">
+            <span class="track"></span><span class="knob"></span>
+          </label>
+          <div class="mode-switch-text">
+            <div class="mode-switch-title" data-i18n="容量监控">容量监控</div>
+            <div class="hint" data-i18n="周期统计目录大小，达到大小阈值或变化阈值时触发脚本；关闭后不再检查，配置保留">周期统计目录大小，达到大小阈值或变化阈值时触发脚本；关闭后不再检查，配置保留</div>
+          </div>
+        </div>
+      </div>
       <div class="form-grid">
         <div class="form-row">
           <label data-i18n="执行器">执行器</label>
@@ -6345,6 +6383,13 @@ function resetWatchForm() {
   const inputMode = document.querySelector('input[name="watchScriptMode"][value="input"]');
   if (inputMode) inputMode.checked = true;
   toggleWatchScriptMode();
+  // 新建默认：状态监控开、容量监控关
+  const stSw = document.getElementById('wf_statusEnabled');
+  const capSw = document.getElementById('wf_capacityEnabled');
+  if (stSw) stSw.checked = true;
+  if (capSw) capSw.checked = false;
+  toggleWatchMode('status');
+  toggleWatchMode('capacity');
   switchWatchPane('status');
 }
 
@@ -6374,6 +6419,15 @@ async function openWatchEdit(id) {
     document.getElementById('wf_ev_write').checked = ev.includes('write');
     document.getElementById('wf_ev_create').checked = ev.includes('create');
     document.getElementById('wf_ev_remove').checked = ev.includes('remove');
+    const stSw = document.getElementById('wf_statusEnabled');
+    const capSw = document.getElementById('wf_capacityEnabled');
+    // 老任务无开关记录时按原配置推断（与后端迁移一致）
+    const hasEvents = ev.length > 0;
+    const hasSize = (data.sizeThreshold || 0) > 0 || (data.sizeDelta || 0) > 0;
+    if (stSw) stSw.checked = data.statusEnabled !== undefined ? !!data.statusEnabled : hasEvents;
+    if (capSw) capSw.checked = data.capacityEnabled !== undefined ? !!data.capacityEnabled : hasSize;
+    toggleWatchMode('status');
+    toggleWatchMode('capacity');
     document.getElementById('wf_script').value = data.script || '';
     if (data.scriptName) {
       document.querySelector('input[name="watchScriptMode"][value="library"]').checked = true;
@@ -6410,6 +6464,18 @@ function switchWatchPane(pane) {
   });
 }
 
+/* 监控弹窗：状态/容量模式开关（方案②）。关闭时该组字段置灰但值保留 */
+function toggleWatchMode(mode) {
+  const sw = document.getElementById(mode === 'status' ? 'wf_statusEnabled' : 'wf_capacityEnabled');
+  const pane = document.getElementById(mode === 'status' ? 'watchPaneStatus' : 'watchPaneCapacity');
+  if (!sw || !pane) return;
+  const off = !sw.checked;
+  Array.prototype.forEach.call(pane.children, function (el) {
+    if (el.classList && el.classList.contains('mode-switch-row')) return;
+    if (el.classList) el.classList.toggle('mode-fields-off', off);
+  });
+}
+
 async function saveWatch() {
   const name = document.getElementById('wf_name').value.trim();
   const paths = document.getElementById('wf_paths').value.split(',').map(s => s.trim()).filter(Boolean);
@@ -6421,7 +6487,11 @@ async function saveWatch() {
   if (document.getElementById('wf_ev_remove').checked) events.push('remove');
   const sizeThr = parseFloat((document.getElementById('abc_w_sizeThreshold') || {}).value || '0') || 0;
   const sizeDel = parseFloat((document.getElementById('abc_w_sizeDelta') || {}).value || '0') || 0;
-  if (!events.length && !(sizeThr > 0 || sizeDel > 0)) return toast(t("请至少选择一种触发事件或大小阈值"), 'error');
+  const statusEnabled = document.getElementById('wf_statusEnabled').checked;
+  const capacityEnabled = document.getElementById('wf_capacityEnabled').checked;
+  if (!statusEnabled && !capacityEnabled) return toast(t("请至少开启一种监控模式（状态监控或容量监控）"), 'error');
+  if (statusEnabled && !events.length) return toast(t("状态监控已开启，请至少选择一种触发事件"), 'error');
+  if (capacityEnabled && !(sizeThr > 0 || sizeDel > 0)) return toast(t("容量监控已开启，请设置大小阈值或变化阈值"), 'error');
   const scriptMode = document.querySelector('input[name="watchScriptMode"]:checked').value;
   const isLib = scriptMode === 'library';
   const body = {
@@ -6436,6 +6506,8 @@ async function saveWatch() {
     retainCopies: parseInt(document.getElementById('wf_retention').value || '7', 10) || 7,
     script: !isLib ? document.getElementById('wf_script').value : '',
     scriptName: isLib ? document.getElementById('wf_scriptName').value : '',
+    statusEnabled,
+    capacityEnabled,
   };
   if (isLib && !body.scriptName) return toast(t("请选择脚本库中的脚本"), 'error');
   setBtnLoading('saveWatchBtn', true);

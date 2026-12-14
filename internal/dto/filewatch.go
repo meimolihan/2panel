@@ -34,8 +34,16 @@ type FileWatchOperate struct {
 	SizeInterval      uint   `json:"sizeInterval"`
 	SizeDeltaDir      string `json:"sizeDeltaDir"`
 	SizeStableSeconds uint   `json:"sizeStableSeconds"`
-	NotifyEvents      string `json:"notifyEvents"`
-	NotifyChannels    string `json:"notifyChannels"`
+	// StatusEnabled / CapacityEnabled toggle the two trigger modes of the
+	// watch editor (status = file events, capacity = directory size). Each
+	// mode keeps its own configuration regardless of the switch state.
+	// Pointers: absent (nil) means "legacy payload" and the modes are inferred
+	// from the configured triggers; an explicit false is honoured as-is so
+	// "both modes off" is rejected instead of silently re-enabled.
+	StatusEnabled   *bool  `json:"statusEnabled"`
+	CapacityEnabled *bool  `json:"capacityEnabled"`
+	NotifyEvents    string `json:"notifyEvents"`
+	NotifyChannels  string `json:"notifyChannels"`
 }
 
 // FileWatchInfo is a row of the file-watch list view. Watching reports whether
@@ -72,6 +80,8 @@ type FileWatchInfo struct {
 	SizeInterval      uint   `json:"sizeInterval"`
 	SizeDeltaDir      string `json:"sizeDeltaDir"`
 	SizeStableSeconds uint   `json:"sizeStableSeconds"`
+	StatusEnabled     bool   `json:"statusEnabled"`
+	CapacityEnabled   bool   `json:"capacityEnabled"`
 	NotifyEvents      string `json:"notifyEvents"`
 	NotifyChannels    string `json:"notifyChannels"`
 

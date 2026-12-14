@@ -44,8 +44,21 @@ func Init(dbPath string) error {
 	if err := os.Chmod(dbPath, 0600); err != nil {
 		return fmt.Errorf("chmod database failed: %v", err)
 	}
+	// v1.3.7 adds the status/capacity mode switches. Existing rows keep their
+	// previous behaviour: each mode is enabled iff its triggers are configured.
+	// Only run when the column is first added so later explicit switch states
+	// are never overwritten.
+	inferModeSwitches := !DB.Migrator().HasColumn(&model.FileWatch{}, "status_enabled")
 	if err := DB.AutoMigrate(&model.Cronjob{}, &model.JobRecord{}, &model.Setting{}, &model.ScriptLibrary{}, &model.ScriptVersion{}, &model.ScriptRecord{}, &model.Group{}, &model.FileWatch{}, &model.FileWatchRecord{}); err != nil {
 		return fmt.Errorf("migrate database failed: %v", err)
+	}
+	if inferModeSwitches {
+		if err := DB.Exec(`UPDATE file_watches SET status_enabled = 1 WHERE events <> ''`).Error; err != nil {
+			return fmt.Errorf("infer status mode switches failed: %v", err)
+		}
+		if err := DB.Exec(`UPDATE file_watches SET capacity_enabled = 1 WHERE size_threshold > 0 OR size_delta > 0`).Error; err != nil {
+			return fmt.Errorf("infer capacity mode switches failed: %v", err)
+		}
 	}
 	return nil
 }
