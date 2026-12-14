@@ -27,6 +27,11 @@ type sizeState struct {
 	armed    bool
 	baseline int64
 	over     bool
+	// lastSize / changedAt implement the "stable for N seconds" gate: a
+	// qualifying trigger only fires once the observed total has stayed
+	// unchanged for watch.SizeStableSeconds (0 = fire as soon as it qualifies).
+	lastSize  int64
+	changedAt time.Time
 }
 
 type watchEntry struct {
@@ -156,8 +161,11 @@ func (e *watchEntry) close() {
 // sizeLoop polls the total size of every watched root and fires size-threshold
 // / size-delta events through the same handle callback as fsnotify events.
 // Threshold is edge-triggered (fires when crossing up, re-arms when it drops
-// back below); delta fires whenever the size drifts from the baseline by the
-// configured amount and then re-baselines.
+// back below); delta fires when the size drifts from the baseline by the
+// configured amount in the configured direction (up / down / any) and then
+// re-baselines. When SizeStableSeconds > 0 both kinds of trigger are held back
+// until the computed total has stayed unchanged for that long, so spikes from
+// files that are still being copied do not fire.
 func (e *watchEntry) sizeLoop(handle func(*model.FileWatch, string, string)) {
 	watch := e.watch
 	interval := time.Duration(watch.SizeInterval) * time.Second
@@ -165,8 +173,8 @@ func (e *watchEntry) sizeLoop(handle func(*model.FileWatch, string, string)) {
 		interval = 10 * time.Second
 	}
 	// First pass establishes baselines and fires if a threshold is already met
-	// when monitoring starts.
-	e.checkSizes(handle, true)
+	// (subject to the settle gate) when monitoring starts.
+	e.checkSizes(handle)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -174,48 +182,95 @@ func (e *watchEntry) sizeLoop(handle func(*model.FileWatch, string, string)) {
 		case <-e.done:
 			return
 		case <-ticker.C:
-			e.checkSizes(handle, false)
+			e.checkSizes(handle)
 		}
 	}
 }
 
-func (e *watchEntry) checkSizes(handle func(*model.FileWatch, string, string), initial bool) {
+// checkSizes runs one polling round over every watched root.
+//
+// Trigger semantics per root:
+//   - threshold: edge-triggered. Fires when the total crosses up through the
+//     limit and re-arms when it drops back below.
+//   - delta: fires when the total drifts from the baseline by at least
+//     SizeDelta in the configured direction (SizeDirUp / SizeDirDown /
+//     SizeDirAny), then re-baselines. In directional modes the baseline also
+//     follows the opposite direction (up follows the trough, down follows the
+//     peak) so a shrink never accumulates toward an "up" trigger and vice
+//     versa.
+//   - settle gate: when SizeStableSeconds > 0, a qualifying trigger waits
+//     until the observed total has been unchanged for that long. Any further
+//     size change restarts the wait; dropping out of the qualifying state
+//     cancels it.
+func (e *watchEntry) checkSizes(handle func(*model.FileWatch, string, string)) {
 	watch := e.watch
 	for _, root := range e.roots {
 		size := dirSize(watch, root)
 		st := e.sizeStates[root]
 		if st == nil {
-			st = &sizeState{}
+			// First observation: establish the baseline. Treating it as a
+			// fresh change means a task that starts over its threshold with a
+			// settle window configured fires only once the size proves stable.
+			st = &sizeState{lastSize: size, changedAt: time.Now()}
 			e.sizeStates[root] = st
+		} else if size != st.lastSize {
+			st.lastSize = size
+			st.changedAt = time.Now()
 		}
+		settled := watch.SizeStableSeconds == 0 ||
+			time.Since(st.changedAt) >= time.Duration(watch.SizeStableSeconds)*time.Second
+
 		if !st.armed {
 			st.armed = true
 			st.baseline = size
-			st.over = watch.SizeThreshold > 0 && size >= watch.SizeThreshold
-			if st.over && initial {
-				handle(watch, model.EventSizeThreshold, root)
-			}
-			continue
 		}
+
 		if watch.SizeThreshold > 0 {
-			if size >= watch.SizeThreshold && !st.over {
+			above := size >= watch.SizeThreshold
+			if above && !st.over && settled {
 				st.over = true
 				st.baseline = size
 				handle(watch, model.EventSizeThreshold, root)
 				continue
 			}
-			if size < watch.SizeThreshold {
+			if !above {
 				st.over = false
 			}
 		}
+
 		if watch.SizeDelta > 0 {
-			diff := size - st.baseline
-			if diff < 0 {
-				diff = -diff
-			}
-			if diff >= watch.SizeDelta {
-				st.baseline = size
-				handle(watch, model.EventSizeDelta, root)
+			signed := size - st.baseline
+			switch watch.SizeDeltaDir {
+			case model.SizeDirUp:
+				// Only growth triggers. The baseline follows the trough so a
+				// shrink never accumulates toward a trigger.
+				if size < st.baseline {
+					st.baseline = size
+					signed = 0
+				}
+				if signed >= watch.SizeDelta && settled {
+					st.baseline = size
+					handle(watch, model.EventSizeDelta, root)
+				}
+			case model.SizeDirDown:
+				// Only shrink triggers. The baseline follows the peak.
+				if size > st.baseline {
+					st.baseline = size
+					signed = 0
+				}
+				if -signed >= watch.SizeDelta && settled {
+					st.baseline = size
+					handle(watch, model.EventSizeDelta, root)
+				}
+			default: // model.SizeDirAny — either direction triggers.
+				abs := signed
+				if abs < 0 {
+					abs = -abs
+				}
+				if abs >= watch.SizeDelta && settled {
+					st.baseline = size
+					handle(watch, model.EventSizeDelta, root)
+				}
 			}
 		}
 	}

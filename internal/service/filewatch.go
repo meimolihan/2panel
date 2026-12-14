@@ -86,6 +86,17 @@ func eventNamesFromForm(events string) []string {
 	return out
 }
 
+// normalizeSizeDeltaDir maps empty / legacy values to "any" so the size poller
+// always sees one of model.SizeDirUp / SizeDirDown / SizeDirAny.
+func normalizeSizeDeltaDir(dir string) string {
+	switch dir {
+	case model.SizeDirUp, model.SizeDirDown:
+		return dir
+	default:
+		return model.SizeDirAny
+	}
+}
+
 func (u *FileWatchService) SearchWithPage(search dto.SearchCronjob) (int64, []dto.FileWatchInfo, error) {
 	var opts []repo.DBOption
 	if len(search.Type) != 0 {
@@ -115,34 +126,36 @@ func (u *FileWatchService) SearchWithPage(search dto.SearchCronjob) (int64, []dt
 
 func (u *FileWatchService) toInfo(watch model.FileWatch, record model.FileWatchRecord) dto.FileWatchInfo {
 	item := dto.FileWatchInfo{
-		ID:              watch.ID,
-		Name:            watch.Name,
-		Paths:           splitPathsFromForm(watch.Paths),
-		Events:          eventNamesFromForm(watch.Events),
-		Comment:         watch.Comment,
-		Executor:        watch.Executor,
-		Script:          watch.Script,
-		ScriptName:      watch.ScriptName,
-		User:            watch.User,
-		Debounce:        watch.Debounce,
-		Timeout:         watch.Timeout,
-		Status:          watch.Status,
-		Watching:        scheduler.GetRunner().IsWatchingFileWatch(watch.ID),
-		CreatedAt:       watch.CreatedAt,
-		RetainCopies:    int(watch.RetainCopies),
-		Recursive:       watch.Recursive,
-		IncludePatterns: watch.IncludePatterns,
-		ExcludePatterns: watch.ExcludePatterns,
-		StableSeconds:   watch.StableSeconds,
-		QueueLimit:      watch.QueueLimit,
-		IgnoreHidden:    watch.IgnoreHidden,
-		MinFileSize:     watch.MinFileSize,
-		MaxFileSize:     watch.MaxFileSize,
-		SizeThreshold:   watch.SizeThreshold,
-		SizeDelta:       watch.SizeDelta,
-		SizeInterval:    watch.SizeInterval,
-		NotifyEvents:    watch.NotifyEvents,
-		NotifyChannels:  watch.NotifyChannels,
+		ID:                watch.ID,
+		Name:              watch.Name,
+		Paths:             splitPathsFromForm(watch.Paths),
+		Events:            eventNamesFromForm(watch.Events),
+		Comment:           watch.Comment,
+		Executor:          watch.Executor,
+		Script:            watch.Script,
+		ScriptName:        watch.ScriptName,
+		User:              watch.User,
+		Debounce:          watch.Debounce,
+		Timeout:           watch.Timeout,
+		Status:            watch.Status,
+		Watching:          scheduler.GetRunner().IsWatchingFileWatch(watch.ID),
+		CreatedAt:         watch.CreatedAt,
+		RetainCopies:      int(watch.RetainCopies),
+		Recursive:         watch.Recursive,
+		IncludePatterns:   watch.IncludePatterns,
+		ExcludePatterns:   watch.ExcludePatterns,
+		StableSeconds:     watch.StableSeconds,
+		QueueLimit:        watch.QueueLimit,
+		IgnoreHidden:      watch.IgnoreHidden,
+		MinFileSize:       watch.MinFileSize,
+		MaxFileSize:       watch.MaxFileSize,
+		SizeThreshold:     watch.SizeThreshold,
+		SizeDelta:         watch.SizeDelta,
+		SizeInterval:      watch.SizeInterval,
+		SizeDeltaDir:      watch.SizeDeltaDir,
+		SizeStableSeconds: watch.SizeStableSeconds,
+		NotifyEvents:      watch.NotifyEvents,
+		NotifyChannels:    watch.NotifyChannels,
 	}
 	if record.ID != 0 {
 		item.LastRecordStatus = record.Status
@@ -192,31 +205,33 @@ func (u *FileWatchService) LoadInfo(id uint) (dto.FileWatchOperate, error) {
 		return dto.FileWatchOperate{}, err
 	}
 	return dto.FileWatchOperate{
-		ID:              watch.ID,
-		Name:            watch.Name,
-		Paths:           splitPathsFromForm(watch.Paths),
-		Events:          eventNamesFromForm(watch.Events),
-		Comment:         watch.Comment,
-		Executor:        watch.Executor,
-		Script:          watch.Script,
-		ScriptName:      watch.ScriptName,
-		User:            watch.User,
-		Debounce:        watch.Debounce,
-		Timeout:         watch.Timeout,
-		RetainCopies:    int(watch.RetainCopies),
-		Recursive:       watch.Recursive,
-		IncludePatterns: watch.IncludePatterns,
-		ExcludePatterns: watch.ExcludePatterns,
-		StableSeconds:   watch.StableSeconds,
-		QueueLimit:      watch.QueueLimit,
-		IgnoreHidden:    watch.IgnoreHidden,
-		MinFileSize:     watch.MinFileSize,
-		MaxFileSize:     watch.MaxFileSize,
-		SizeThreshold:   watch.SizeThreshold,
-		SizeDelta:       watch.SizeDelta,
-		SizeInterval:    watch.SizeInterval,
-		NotifyEvents:    watch.NotifyEvents,
-		NotifyChannels:  watch.NotifyChannels,
+		ID:                watch.ID,
+		Name:              watch.Name,
+		Paths:             splitPathsFromForm(watch.Paths),
+		Events:            eventNamesFromForm(watch.Events),
+		Comment:           watch.Comment,
+		Executor:          watch.Executor,
+		Script:            watch.Script,
+		ScriptName:        watch.ScriptName,
+		User:              watch.User,
+		Debounce:          watch.Debounce,
+		Timeout:           watch.Timeout,
+		RetainCopies:      int(watch.RetainCopies),
+		Recursive:         watch.Recursive,
+		IncludePatterns:   watch.IncludePatterns,
+		ExcludePatterns:   watch.ExcludePatterns,
+		StableSeconds:     watch.StableSeconds,
+		QueueLimit:        watch.QueueLimit,
+		IgnoreHidden:      watch.IgnoreHidden,
+		MinFileSize:       watch.MinFileSize,
+		MaxFileSize:       watch.MaxFileSize,
+		SizeThreshold:     watch.SizeThreshold,
+		SizeDelta:         watch.SizeDelta,
+		SizeInterval:      watch.SizeInterval,
+		SizeDeltaDir:      watch.SizeDeltaDir,
+		SizeStableSeconds: watch.SizeStableSeconds,
+		NotifyEvents:      watch.NotifyEvents,
+		NotifyChannels:    watch.NotifyChannels,
 	}, nil
 }
 
@@ -228,31 +243,33 @@ func (u *FileWatchService) Create(req dto.FileWatchOperate) error {
 		return err
 	}
 	watch := model.FileWatch{
-		Name:            req.Name,
-		Paths:           joinPaths(req.Paths),
-		Events:          strings.Join(req.Events, ","),
-		Comment:         req.Comment,
-		Executor:        req.Executor,
-		Script:          req.Script,
-		ScriptName:      req.ScriptName,
-		User:            req.User,
-		Debounce:        req.Debounce,
-		Timeout:         req.Timeout,
-		RetainCopies:    uint64(req.RetainCopies),
-		Status:          model.StatusEnable,
-		Recursive:       req.Recursive,
-		IncludePatterns: req.IncludePatterns,
-		ExcludePatterns: req.ExcludePatterns,
-		StableSeconds:   req.StableSeconds,
-		QueueLimit:      req.QueueLimit,
-		IgnoreHidden:    req.IgnoreHidden,
-		MinFileSize:     req.MinFileSize,
-		MaxFileSize:     req.MaxFileSize,
-		SizeThreshold:   req.SizeThreshold,
-		SizeDelta:       req.SizeDelta,
-		SizeInterval:    req.SizeInterval,
-		NotifyEvents:    req.NotifyEvents,
-		NotifyChannels:  req.NotifyChannels,
+		Name:              req.Name,
+		Paths:             joinPaths(req.Paths),
+		Events:            strings.Join(req.Events, ","),
+		Comment:           req.Comment,
+		Executor:          req.Executor,
+		Script:            req.Script,
+		ScriptName:        req.ScriptName,
+		User:              req.User,
+		Debounce:          req.Debounce,
+		Timeout:           req.Timeout,
+		RetainCopies:      uint64(req.RetainCopies),
+		Status:            model.StatusEnable,
+		Recursive:         req.Recursive,
+		IncludePatterns:   req.IncludePatterns,
+		ExcludePatterns:   req.ExcludePatterns,
+		StableSeconds:     req.StableSeconds,
+		QueueLimit:        req.QueueLimit,
+		IgnoreHidden:      req.IgnoreHidden,
+		MinFileSize:       req.MinFileSize,
+		MaxFileSize:       req.MaxFileSize,
+		SizeThreshold:     req.SizeThreshold,
+		SizeDelta:         req.SizeDelta,
+		SizeInterval:      req.SizeInterval,
+		SizeDeltaDir:      normalizeSizeDeltaDir(req.SizeDeltaDir),
+		SizeStableSeconds: req.SizeStableSeconds,
+		NotifyEvents:      req.NotifyEvents,
+		NotifyChannels:    req.NotifyChannels,
 	}
 	if err := fileWatchRepo.Create(&watch); err != nil {
 		return err
@@ -276,30 +293,32 @@ func (u *FileWatchService) Update(id uint, req dto.FileWatchOperate) error {
 	scheduler.GetRunner().StopFileWatch(id)
 
 	vars := map[string]interface{}{
-		"name":             req.Name,
-		"paths":            joinPaths(req.Paths),
-		"events":           strings.Join(req.Events, ","),
-		"comment":          req.Comment,
-		"executor":         req.Executor,
-		"script":           req.Script,
-		"script_name":      req.ScriptName,
-		"user":             req.User,
-		"debounce":         req.Debounce,
-		"timeout":          req.Timeout,
-		"retain_copies":    req.RetainCopies,
-		"recursive":        req.Recursive,
-		"include_patterns": req.IncludePatterns,
-		"exclude_patterns": req.ExcludePatterns,
-		"stable_seconds":   req.StableSeconds,
-		"queue_limit":      req.QueueLimit,
-		"ignore_hidden":    req.IgnoreHidden,
-		"min_file_size":    req.MinFileSize,
-		"max_file_size":    req.MaxFileSize,
-		"size_threshold":   req.SizeThreshold,
-		"size_delta":       req.SizeDelta,
-		"size_interval":    req.SizeInterval,
-		"notify_events":    normalizeNotifyEvents(req.NotifyEvents),
-		"notify_channels":  req.NotifyChannels,
+		"name":                req.Name,
+		"paths":               joinPaths(req.Paths),
+		"events":              strings.Join(req.Events, ","),
+		"comment":             req.Comment,
+		"executor":            req.Executor,
+		"script":              req.Script,
+		"script_name":         req.ScriptName,
+		"user":                req.User,
+		"debounce":            req.Debounce,
+		"timeout":             req.Timeout,
+		"retain_copies":       req.RetainCopies,
+		"recursive":           req.Recursive,
+		"include_patterns":    req.IncludePatterns,
+		"exclude_patterns":    req.ExcludePatterns,
+		"stable_seconds":      req.StableSeconds,
+		"queue_limit":         req.QueueLimit,
+		"ignore_hidden":       req.IgnoreHidden,
+		"min_file_size":       req.MinFileSize,
+		"max_file_size":       req.MaxFileSize,
+		"size_threshold":      req.SizeThreshold,
+		"size_delta":          req.SizeDelta,
+		"size_interval":       req.SizeInterval,
+		"size_delta_dir":      normalizeSizeDeltaDir(req.SizeDeltaDir),
+		"size_stable_seconds": req.SizeStableSeconds,
+		"notify_events":       normalizeNotifyEvents(req.NotifyEvents),
+		"notify_channels":     req.NotifyChannels,
 	}
 	if err := fileWatchRepo.Update(id, vars); err != nil {
 		return err
@@ -325,6 +344,8 @@ func (u *FileWatchService) Update(id uint, req dto.FileWatchOperate) error {
 	watch.SizeThreshold = req.SizeThreshold
 	watch.SizeDelta = req.SizeDelta
 	watch.SizeInterval = req.SizeInterval
+	watch.SizeDeltaDir = normalizeSizeDeltaDir(req.SizeDeltaDir)
+	watch.SizeStableSeconds = req.SizeStableSeconds
 	watch.NotifyEvents = normalizeNotifyEvents(req.NotifyEvents)
 	watch.NotifyChannels = req.NotifyChannels
 
@@ -666,6 +687,11 @@ func (u *FileWatchService) validateOperate(req dto.FileWatchOperate) error {
 	}
 	if req.SizeThreshold < 0 || req.SizeDelta < 0 {
 		return fmt.Errorf("目录大小阈值不能为负数")
+	}
+	switch req.SizeDeltaDir {
+	case "", model.SizeDirAny, model.SizeDirUp, model.SizeDirDown:
+	default:
+		return fmt.Errorf("变化方向无效：%s", req.SizeDeltaDir)
 	}
 	if names == "" && req.SizeThreshold <= 0 && req.SizeDelta <= 0 {
 		return fmt.Errorf("请至少配置一种触发方式：文件事件，或目录大小/变化阈值")

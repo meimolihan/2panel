@@ -16,6 +16,14 @@ const (
 	EventSizeDelta     = "size-delta"
 )
 
+// Size-delta direction filters. They decide which direction of change fires
+// EventSizeDelta: growth only, shrink only, or both.
+const (
+	SizeDirUp   = "up"
+	SizeDirDown = "down"
+	SizeDirAny  = "any"
+)
+
 // IsSizeEvent reports whether the event type comes from the directory-size
 // poller (no fsnotify, no stable-file wait).
 func IsSizeEvent(eventType string) bool {
@@ -80,6 +88,17 @@ type FileWatch struct {
 	// SizeInterval is the poll period in seconds for the size checks
 	// (default 300 when zero).
 	SizeInterval uint `json:"sizeInterval"`
+	// SizeDeltaDir filters the delta trigger direction: SizeDirUp fires only
+	// on growth (shrink is ignored), SizeDirDown only on shrink, SizeDirAny
+	// (default) on both. In directional modes the baseline follows the
+	// opposite direction, so growth is measured from the recent trough and
+	// shrink from the recent peak.
+	SizeDeltaDir string `gorm:"default:any" json:"sizeDeltaDir"`
+	// SizeStableSeconds holds any size trigger back until the computed total
+	// has stayed unchanged for this many seconds (0 fires as soon as the
+	// condition holds). Suppresses transient spikes while files are still
+	// being copied. Applies to both threshold and delta triggers.
+	SizeStableSeconds uint `json:"sizeStableSeconds"`
 
 	NotifyEvents   string `json:"notifyEvents"`
 	NotifyChannels string `json:"notifyChannels"`

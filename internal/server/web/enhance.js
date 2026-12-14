@@ -133,9 +133,11 @@
       '<div class="abc-grid">' +
       '<div class="form-row"><label>大小阈值（达到即触发）</label><div class="abc-checks"><input id="abc_w_sizeThreshold" type="number" min="0" step="any" placeholder="留空关闭" style="width:110px"><select id="abc_w_sizeThresholdUnit"><option value="mb">MB</option><option value="gb">GB</option></select></div></div>' +
       '<div class="form-row"><label>变化阈值（波动即触发）</label><div class="abc-checks"><input id="abc_w_sizeDelta" type="number" min="0" step="any" placeholder="留空关闭" style="width:110px"><select id="abc_w_sizeDeltaUnit"><option value="mb">MB</option><option value="gb">GB</option></select></div></div>' +
+      '<div class="form-row"><label>变化方向</label><select id="abc_w_sizeDeltaDir"><option value="any">增加/减少都触发</option><option value="up">只增加触发（减少不触发）</option><option value="down">只减少触发（增加不触发）</option></select></div>' +
+      '<div class="form-row"><label>稳定秒数（稳定后才触发）</label><input id="abc_w_sizeStable" type="number" min="0" max="86400" placeholder="0=满足即触发"></div>' +
       '<div class="form-row"><label>检查间隔（秒）</label><input id="abc_w_sizeInterval" type="number" min="10" max="86400"></div>' +
       '</div>' +
-      '<div class="abc-mini">周期性统计监控路径下的目录大小（按隐藏/包含/排除规则求和，不套用单文件大小过滤）：达到大小阈值、或相对上次触发的变化达到阈值时，自动执行脚本（WATCH_EVENT=size-threshold / size-delta）。可只填其一，也可同时填写；留空则关闭大小监控。</div>' +
+      '<div class="abc-mini">周期性统计监控路径下的目录大小（按隐藏/包含/排除规则求和，不套用单文件大小过滤）：达到大小阈值、或相对上次触发的变化达到阈值时，自动执行脚本（WATCH_EVENT=size-threshold / size-delta）。变化方向可限定只涨/只跌触发（对应模式下反方向波动不触发，参考点自动跟随谷/峰值）；稳定秒数要求大小持续不变该时长后才触发，过滤拷贝中的瞬时毛刺。可只填其一，也可同时填写；留空则关闭大小监控。</div>' +
       '<div class="abc-grid"><div class="form-row"><label>通知事件</label><input id="abc_w_notify" placeholder="success,failure,retry,recovery"></div>' +
       '<div class="form-row"><label>通知渠道 ID</label><input id="abc_w_channels" placeholder="留空=全部"></div></div>' +
       '</div>');
@@ -314,6 +316,8 @@
       maxFileSize: num('abc_w_max'),
       sizeThreshold: bytesOfSize('abc_w_sizeThreshold', 'abc_w_sizeThresholdUnit'),
       sizeDelta: bytesOfSize('abc_w_sizeDelta', 'abc_w_sizeDeltaUnit'),
+      sizeDeltaDir: val('abc_w_sizeDeltaDir', 'any'),
+      sizeStableSeconds: num('abc_w_sizeStable'),
       sizeInterval: num('abc_w_sizeInterval') || 300,
       notifyEvents: val('abc_w_notify').trim(),
       notifyChannels: val('abc_w_channels').trim()
@@ -331,6 +335,8 @@
     setVal('abc_w_max', data.maxFileSize || 0);
     fillSizeBytes('abc_w_sizeThreshold', 'abc_w_sizeThresholdUnit', data.sizeThreshold || 0);
     fillSizeBytes('abc_w_sizeDelta', 'abc_w_sizeDeltaUnit', data.sizeDelta || 0);
+    setVal('abc_w_sizeDeltaDir', data.sizeDeltaDir || 'any');
+    setVal('abc_w_sizeStable', data.sizeStableSeconds || 0);
     setVal('abc_w_sizeInterval', data.sizeInterval || 300);
     setVal('abc_w_notify', data.notifyEvents || 'success,failure');
     setVal('abc_w_channels', data.notifyChannels || '');
