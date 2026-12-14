@@ -129,6 +129,13 @@
       '</div>' +
       '<div class="form-row"><label>包含 Glob（每行一条）</label><textarea id="abc_w_include" placeholder="**/*.log" style="min-height:60px"></textarea></div>' +
       '<div class="form-row"><label>排除 Glob（每行一条）</label><textarea id="abc_w_exclude" placeholder="*.tmp / **/.git/**" style="min-height:60px"></textarea></div>' +
+      '<div class="abc-section">目录大小触发（可选）</div>' +
+      '<div class="abc-grid">' +
+      '<div class="form-row"><label>大小阈值（达到即触发）</label><div class="abc-checks"><input id="abc_w_sizeThreshold" type="number" min="0" step="any" placeholder="留空关闭" style="width:110px"><select id="abc_w_sizeThresholdUnit"><option value="mb">MB</option><option value="gb">GB</option></select></div></div>' +
+      '<div class="form-row"><label>变化阈值（波动即触发）</label><div class="abc-checks"><input id="abc_w_sizeDelta" type="number" min="0" step="any" placeholder="留空关闭" style="width:110px"><select id="abc_w_sizeDeltaUnit"><option value="mb">MB</option><option value="gb">GB</option></select></div></div>' +
+      '<div class="form-row"><label>检查间隔（秒）</label><input id="abc_w_sizeInterval" type="number" min="10" max="86400"></div>' +
+      '</div>' +
+      '<div class="abc-mini">周期性统计监控路径下的目录大小（按隐藏/包含/排除规则求和，不套用单文件大小过滤）：达到大小阈值、或相对上次触发的变化达到阈值时，自动执行脚本（WATCH_EVENT=size-threshold / size-delta）。可只填其一，也可同时填写；留空则关闭大小监控。</div>' +
       '<div class="abc-grid"><div class="form-row"><label>通知事件</label><input id="abc_w_notify" placeholder="success,failure,retry,recovery"></div>' +
       '<div class="form-row"><label>通知渠道 ID</label><input id="abc_w_channels" placeholder="留空=全部"></div></div>' +
       '</div>');
@@ -272,6 +279,29 @@
     });
   }
 
+  function bytesOfSize(numId, unitId) {
+    var n = parseFloat(q(numId) ? q(numId).value : '');
+    if (!n || n <= 0) return 0;
+    var unit = (q(unitId) && q(unitId).value) || 'mb';
+    return Math.round(n * (unit === 'gb' ? 1073741824 : 1048576));
+  }
+
+  function fillSizeBytes(numId, unitId, bytes) {
+    if (!q(numId)) return;
+    if (!bytes || bytes <= 0) {
+      q(numId).value = '';
+      if (q(unitId)) q(unitId).value = 'mb';
+      return;
+    }
+    if (bytes % 1073741824 === 0) {
+      q(numId).value = bytes / 1073741824;
+      if (q(unitId)) q(unitId).value = 'gb';
+      return;
+    }
+    q(numId).value = Math.round(bytes / 1048576 * 100) / 100;
+    if (q(unitId)) q(unitId).value = 'mb';
+  }
+
   function collectWatchAdvanced() {
     return {
       recursive: checked('abc_w_recursive'),
@@ -282,6 +312,9 @@
       ignoreHidden: checked('abc_w_hidden'),
       minFileSize: num('abc_w_min'),
       maxFileSize: num('abc_w_max'),
+      sizeThreshold: bytesOfSize('abc_w_sizeThreshold', 'abc_w_sizeThresholdUnit'),
+      sizeDelta: bytesOfSize('abc_w_sizeDelta', 'abc_w_sizeDeltaUnit'),
+      sizeInterval: num('abc_w_sizeInterval') || 300,
       notifyEvents: val('abc_w_notify').trim(),
       notifyChannels: val('abc_w_channels').trim()
     };
@@ -296,6 +329,9 @@
     if (q('abc_w_hidden')) q('abc_w_hidden').checked = data.ignoreHidden !== false;
     setVal('abc_w_min', data.minFileSize || 0);
     setVal('abc_w_max', data.maxFileSize || 0);
+    fillSizeBytes('abc_w_sizeThreshold', 'abc_w_sizeThresholdUnit', data.sizeThreshold || 0);
+    fillSizeBytes('abc_w_sizeDelta', 'abc_w_sizeDeltaUnit', data.sizeDelta || 0);
+    setVal('abc_w_sizeInterval', data.sizeInterval || 300);
     setVal('abc_w_notify', data.notifyEvents || 'success,failure');
     setVal('abc_w_channels', data.notifyChannels || '');
   }

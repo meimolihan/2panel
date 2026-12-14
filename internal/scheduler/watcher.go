@@ -22,6 +22,13 @@ var watchEventOp = map[string]fsnotify.Op{
 }
 
 // watchEntry is a single live inotify watcher for one enabled FileWatch task.
+// sizeState tracks the directory-size trigger baselines for one watched root.
+type sizeState struct {
+	armed    bool
+	baseline int64
+	over     bool
+}
+
 type watchEntry struct {
 	watch    *model.FileWatch
 	watcher  *fsnotify.Watcher
@@ -30,6 +37,8 @@ type watchEntry struct {
 	lastSeen map[string]time.Time
 	done     chan struct{}
 	once     sync.Once
+	// sizeStates is only touched by the sizeLoop goroutine, one entry per root.
+	sizeStates map[string]*sizeState
 }
 
 // WatchManager owns every registered fsnotify.Watcher. Each enabled FileWatch
@@ -64,30 +73,40 @@ func (m *WatchManager) Start(watch *model.FileWatch, handle func(*model.FileWatc
 		done:  make(chan struct{}),
 		// lastSeen stays empty so the very first event for any path after
 		// registration is never suppressed by the debounce window.
-		lastSeen: make(map[string]time.Time),
+		lastSeen:   make(map[string]time.Time),
+		sizeStates: make(map[string]*sizeState),
 	}
 
-	watcher, err := fsnotify.NewWatcher()
-	if err != nil {
-		return err
-	}
-	entry.watcher = watcher
-
-	var retry []string
-	for _, p := range entry.roots {
-		if err := addWatchPath(watcher, watch.Recursive, p); err != nil {
-			log.Printf("filewatch [%s] add path %s failed: %v", watch.Name, p, err)
-			retry = append(retry, p)
+	// The fsnotify watcher is only needed when file events are configured;
+	// size-only tasks run without any inotify descriptor.
+	if strings.TrimSpace(watch.Events) != "" {
+		watcher, err := fsnotify.NewWatcher()
+		if err != nil {
+			return err
 		}
+		entry.watcher = watcher
+
+		var retry []string
+		for _, p := range entry.roots {
+			if err := addWatchPath(watcher, watch.Recursive, p); err != nil {
+				log.Printf("filewatch [%s] add path %s failed: %v", watch.Name, p, err)
+				retry = append(retry, p)
+			}
+		}
+		// Missing/un-addable paths are retried in the background rather than
+		// failing the whole task; a directory may legitimately not exist yet.
+		if len(retry) > 0 {
+			go retryAdd(entry, retry)
+		}
+		go entry.loop(handle)
 	}
-	// Missing/un-addable paths are retried in the background rather than
-	// failing the whole task; a directory may legitimately not exist yet.
-	if len(retry) > 0 {
-		go retryAdd(entry, retry)
+
+	// Directory-size trigger poller (threshold / delta), independent of fsnotify.
+	if watch.SizeThreshold > 0 || watch.SizeDelta > 0 {
+		go entry.sizeLoop(handle)
 	}
 
 	m.entries[watch.ID] = entry
-	go entry.loop(handle)
 	return nil
 }
 
@@ -128,8 +147,78 @@ func (m *WatchManager) IsWatching(id uint) bool {
 func (e *watchEntry) close() {
 	e.once.Do(func() {
 		close(e.done)
-		_ = e.watcher.Close()
+		if e.watcher != nil {
+			_ = e.watcher.Close()
+		}
 	})
+}
+
+// sizeLoop polls the total size of every watched root and fires size-threshold
+// / size-delta events through the same handle callback as fsnotify events.
+// Threshold is edge-triggered (fires when crossing up, re-arms when it drops
+// back below); delta fires whenever the size drifts from the baseline by the
+// configured amount and then re-baselines.
+func (e *watchEntry) sizeLoop(handle func(*model.FileWatch, string, string)) {
+	watch := e.watch
+	interval := time.Duration(watch.SizeInterval) * time.Second
+	if interval < 10*time.Second {
+		interval = 10 * time.Second
+	}
+	// First pass establishes baselines and fires if a threshold is already met
+	// when monitoring starts.
+	e.checkSizes(handle, true)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-e.done:
+			return
+		case <-ticker.C:
+			e.checkSizes(handle, false)
+		}
+	}
+}
+
+func (e *watchEntry) checkSizes(handle func(*model.FileWatch, string, string), initial bool) {
+	watch := e.watch
+	for _, root := range e.roots {
+		size := dirSize(watch, root)
+		st := e.sizeStates[root]
+		if st == nil {
+			st = &sizeState{}
+			e.sizeStates[root] = st
+		}
+		if !st.armed {
+			st.armed = true
+			st.baseline = size
+			st.over = watch.SizeThreshold > 0 && size >= watch.SizeThreshold
+			if st.over && initial {
+				handle(watch, model.EventSizeThreshold, root)
+			}
+			continue
+		}
+		if watch.SizeThreshold > 0 {
+			if size >= watch.SizeThreshold && !st.over {
+				st.over = true
+				st.baseline = size
+				handle(watch, model.EventSizeThreshold, root)
+				continue
+			}
+			if size < watch.SizeThreshold {
+				st.over = false
+			}
+		}
+		if watch.SizeDelta > 0 {
+			diff := size - st.baseline
+			if diff < 0 {
+				diff = -diff
+			}
+			if diff >= watch.SizeDelta {
+				st.baseline = size
+				handle(watch, model.EventSizeDelta, root)
+			}
+		}
+	}
 }
 
 // loop consumes fsnotify events for the lifetime of the watcher. It filters by

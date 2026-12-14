@@ -48,10 +48,12 @@ func splitPathsFromForm(paths string) []string {
 }
 
 // eventNames validates and normalizes the event slice into a comma-joined
-// storage string, e.g. ["write","create"] -> "write,create".
+// storage string, e.g. ["write","create"] -> "write,create". An empty slice is
+// allowed here (size-only tasks have no fsnotify events); the "at least one
+// trigger" rule lives in validateOperate.
 func eventNames(events []string) (string, error) {
 	if len(events) == 0 {
-		return "", fmt.Errorf("the watch events are required")
+		return "", nil
 	}
 	seen := make(map[string]bool)
 	var names []string
@@ -136,6 +138,9 @@ func (u *FileWatchService) toInfo(watch model.FileWatch, record model.FileWatchR
 		IgnoreHidden:    watch.IgnoreHidden,
 		MinFileSize:     watch.MinFileSize,
 		MaxFileSize:     watch.MaxFileSize,
+		SizeThreshold:   watch.SizeThreshold,
+		SizeDelta:       watch.SizeDelta,
+		SizeInterval:    watch.SizeInterval,
 		NotifyEvents:    watch.NotifyEvents,
 		NotifyChannels:  watch.NotifyChannels,
 	}
@@ -207,6 +212,9 @@ func (u *FileWatchService) LoadInfo(id uint) (dto.FileWatchOperate, error) {
 		IgnoreHidden:    watch.IgnoreHidden,
 		MinFileSize:     watch.MinFileSize,
 		MaxFileSize:     watch.MaxFileSize,
+		SizeThreshold:   watch.SizeThreshold,
+		SizeDelta:       watch.SizeDelta,
+		SizeInterval:    watch.SizeInterval,
 		NotifyEvents:    watch.NotifyEvents,
 		NotifyChannels:  watch.NotifyChannels,
 	}, nil
@@ -240,6 +248,9 @@ func (u *FileWatchService) Create(req dto.FileWatchOperate) error {
 		IgnoreHidden:    req.IgnoreHidden,
 		MinFileSize:     req.MinFileSize,
 		MaxFileSize:     req.MaxFileSize,
+		SizeThreshold:   req.SizeThreshold,
+		SizeDelta:       req.SizeDelta,
+		SizeInterval:    req.SizeInterval,
 		NotifyEvents:    req.NotifyEvents,
 		NotifyChannels:  req.NotifyChannels,
 	}
@@ -284,6 +295,9 @@ func (u *FileWatchService) Update(id uint, req dto.FileWatchOperate) error {
 		"ignore_hidden":    req.IgnoreHidden,
 		"min_file_size":    req.MinFileSize,
 		"max_file_size":    req.MaxFileSize,
+		"size_threshold":   req.SizeThreshold,
+		"size_delta":       req.SizeDelta,
+		"size_interval":    req.SizeInterval,
 		"notify_events":    normalizeNotifyEvents(req.NotifyEvents),
 		"notify_channels":  req.NotifyChannels,
 	}
@@ -308,6 +322,9 @@ func (u *FileWatchService) Update(id uint, req dto.FileWatchOperate) error {
 	watch.IgnoreHidden = req.IgnoreHidden
 	watch.MinFileSize = req.MinFileSize
 	watch.MaxFileSize = req.MaxFileSize
+	watch.SizeThreshold = req.SizeThreshold
+	watch.SizeDelta = req.SizeDelta
+	watch.SizeInterval = req.SizeInterval
 	watch.NotifyEvents = normalizeNotifyEvents(req.NotifyEvents)
 	watch.NotifyChannels = req.NotifyChannels
 
@@ -426,7 +443,7 @@ func (u *FileWatchService) HandleWatch(watch *model.FileWatch, eventType, eventP
 
 	go func() {
 		defer releaseSlot()
-		if eventType != model.EventRemove && watchItem.StableSeconds > 0 {
+		if eventType != model.EventRemove && !model.IsSizeEvent(eventType) && watchItem.StableSeconds > 0 {
 			scheduler.WaitForStableFile(eventPath, watchItem.StableSeconds)
 		}
 		record := model.FileWatchRecord{
@@ -643,8 +660,15 @@ func (u *FileWatchService) validateOperate(req dto.FileWatchOperate) error {
 	if len(joinPaths(req.Paths)) == 0 {
 		return fmt.Errorf("至少需要一个监控路径")
 	}
-	if _, err := eventNames(req.Events); err != nil {
+	names, err := eventNames(req.Events)
+	if err != nil {
 		return err
+	}
+	if req.SizeThreshold < 0 || req.SizeDelta < 0 {
+		return fmt.Errorf("目录大小阈值不能为负数")
+	}
+	if names == "" && req.SizeThreshold <= 0 && req.SizeDelta <= 0 {
+		return fmt.Errorf("请至少配置一种触发方式：文件事件，或目录大小/变化阈值")
 	}
 	if len(strings.TrimSpace(req.Script)) == 0 && len(strings.TrimSpace(req.ScriptName)) == 0 {
 		return fmt.Errorf("the shell script is required")

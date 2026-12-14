@@ -152,3 +152,64 @@ func WaitForStableFile(path string, seconds uint) {
 		time.Sleep(100 * time.Millisecond)
 	}
 }
+
+// sizePathAllowed applies the hidden/include/exclude filters to a file when
+// summing directory sizes. The per-file Min/Max size bounds are intentionally
+// NOT applied here: they filter single-file trigger events, while a directory
+// size must count every matching file to be meaningful.
+func sizePathAllowed(watch *model.FileWatch, path string) bool {
+	base := filepath.Base(path)
+	if watch.IgnoreHidden && strings.HasPrefix(base, ".") {
+		return false
+	}
+	include := splitPatternLines(watch.IncludePatterns)
+	if len(include) > 0 && !matchPathPatterns(include, path) {
+		return false
+	}
+	exclude := splitPatternLines(watch.ExcludePatterns)
+	if len(exclude) > 0 && matchPathPatterns(exclude, path) {
+		return false
+	}
+	return true
+}
+
+// dirSize returns the total size in bytes of the files under root that pass
+// the watch's hidden/include/exclude filters. A file root reports its own
+// size when it passes the filters. Missing paths count as zero.
+func dirSize(watch *model.FileWatch, root string) int64 {
+	info, err := os.Stat(root)
+	if err != nil {
+		return 0
+	}
+	if !info.IsDir() {
+		if sizePathAllowed(watch, root) {
+			return info.Size()
+		}
+		return 0
+	}
+	var total int64
+	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if entry.IsDir() {
+			if path != root {
+				if watch.IgnoreHidden && strings.HasPrefix(entry.Name(), ".") {
+					return filepath.SkipDir
+				}
+				if !watch.Recursive {
+					return filepath.SkipDir
+				}
+			}
+			return nil
+		}
+		if !sizePathAllowed(watch, path) {
+			return nil
+		}
+		if fi, err := entry.Info(); err == nil {
+			total += fi.Size()
+		}
+		return nil
+	})
+	return total
+}

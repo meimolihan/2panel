@@ -29,6 +29,9 @@ type FileWatchOperate struct {
 	IgnoreHidden    bool   `json:"ignoreHidden"`
 	MinFileSize     int64  `json:"minFileSize"`
 	MaxFileSize     int64  `json:"maxFileSize"`
+	SizeThreshold   int64  `json:"sizeThreshold"`
+	SizeDelta       int64  `json:"sizeDelta"`
+	SizeInterval    uint   `json:"sizeInterval"`
 	NotifyEvents    string `json:"notifyEvents"`
 	NotifyChannels  string `json:"notifyChannels"`
 }
@@ -62,6 +65,9 @@ type FileWatchInfo struct {
 	IgnoreHidden    bool   `json:"ignoreHidden"`
 	MinFileSize     int64  `json:"minFileSize"`
 	MaxFileSize     int64  `json:"maxFileSize"`
+	SizeThreshold   int64  `json:"sizeThreshold"`
+	SizeDelta       int64  `json:"sizeDelta"`
+	SizeInterval    uint   `json:"sizeInterval"`
 	NotifyEvents    string `json:"notifyEvents"`
 	NotifyChannels  string `json:"notifyChannels"`
 

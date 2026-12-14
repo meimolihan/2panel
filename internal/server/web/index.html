@@ -3189,6 +3189,7 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   "请填写监控名称": "Enter a watch name",
   "请填写监控路径": "Enter a watched path",
   "请至少选择一种触发事件": "Pick at least one trigger event",
+  "请至少选择一种触发事件或大小阈值": "Pick at least one trigger event or size threshold",
   "去抖间隔（秒）": "Debounce (seconds)",
   "监控目录或文件的变化；多个路径用逗号分隔，如 /etc/nginx/nginx.conf, /data/conf。": "Changes in watched files or directories; separate multiple paths with commas, e.g. /etc/nginx/nginx.conf, /data/conf.",
   "脚本内可用环境变量：$WATCH_PATH（触发的事件路径）、$WATCH_EVENT（事件类型：write / create / remove）。": "Environment variables available to the script: $WATCH_PATH (event path) and $WATCH_EVENT (write / create / remove).",
@@ -6390,7 +6391,9 @@ async function saveWatch() {
   if (document.getElementById('wf_ev_write').checked) events.push('write');
   if (document.getElementById('wf_ev_create').checked) events.push('create');
   if (document.getElementById('wf_ev_remove').checked) events.push('remove');
-  if (!events.length) return toast(t("请至少选择一种触发事件"), 'error');
+  const sizeThr = parseFloat((document.getElementById('abc_w_sizeThreshold') || {}).value || '0') || 0;
+  const sizeDel = parseFloat((document.getElementById('abc_w_sizeDelta') || {}).value || '0') || 0;
+  if (!events.length && !(sizeThr > 0 || sizeDel > 0)) return toast(t("请至少选择一种触发事件或大小阈值"), 'error');
   const scriptMode = document.querySelector('input[name="watchScriptMode"]:checked').value;
   const isLib = scriptMode === 'library';
   const body = {

@@ -8,7 +8,19 @@ const (
 	EventWrite  = "write"
 	EventCreate = "create"
 	EventRemove = "remove"
+
+	// Directory-size trigger events, fired by the periodic size poller rather
+	// than by fsnotify. The poller sums the watched directory trees and fires
+	// when a configured threshold is crossed.
+	EventSizeThreshold = "size-threshold"
+	EventSizeDelta     = "size-delta"
 )
+
+// IsSizeEvent reports whether the event type comes from the directory-size
+// poller (no fsnotify, no stable-file wait).
+func IsSizeEvent(eventType string) bool {
+	return eventType == EventSizeThreshold || eventType == EventSizeDelta
+}
 
 // FileWatch is a conditional task triggered by file-system change events
 // (inotify via fsnotify) on one or more watched paths.
@@ -57,6 +69,17 @@ type FileWatch struct {
 	IgnoreHidden bool  `json:"ignoreHidden"`
 	MinFileSize  int64 `json:"minFileSize"`
 	MaxFileSize  int64 `json:"maxFileSize"`
+
+	// SizeThreshold (bytes) fires EventSizeThreshold when the total size of a
+	// watched directory reaches or crosses the limit. Zero disables the check.
+	SizeThreshold int64 `json:"sizeThreshold"`
+	// SizeDelta (bytes) fires EventSizeDelta when the total size of a watched
+	// directory changes by at least this amount since the last size trigger.
+	// Zero disables the check.
+	SizeDelta int64 `json:"sizeDelta"`
+	// SizeInterval is the poll period in seconds for the size checks
+	// (default 300 when zero).
+	SizeInterval uint `json:"sizeInterval"`
 
 	NotifyEvents   string `json:"notifyEvents"`
 	NotifyChannels string `json:"notifyChannels"`
