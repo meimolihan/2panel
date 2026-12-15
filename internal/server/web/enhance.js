@@ -121,6 +121,16 @@
     if (q('abcWatchAdvanced')) return;
     var host = q('watchEditMask');
     if (!host) return;
+    // 常用项：递归子目录 / 忽略隐藏文件 —— 属于高频配置，提升到「监控路径」下方平铺显示。
+    var scopeBox = q('watchCommonScope');
+    if (scopeBox) {
+      scopeBox.appendChild(h('<div class="form-grid">' +
+        '<div class="form-row"><label data-i18n="递归子目录">递归子目录</label>' +
+        '<div class="abc-checks"><label><input id="abc_w_recursive" type="checkbox" checked> <span data-i18n="开启">开启</span></label></div></div>' +
+        '<div class="form-row"><label data-i18n="忽略隐藏文件">忽略隐藏文件</label>' +
+        '<div class="abc-checks"><label><input id="abc_w_hidden" type="checkbox" checked> <span data-i18n="忽略">忽略</span></label></div></div>' +
+        '</div>'));
+    }
     var statusPane = q('watchPaneStatus');
     if (statusPane) {
       statusPane.appendChild(h('<details class="adv-fold" id="abcWatchFilterFold">' +
@@ -148,11 +158,9 @@
     if (ruleBox) {
       ruleBox.appendChild(h('<details class="adv-fold" id="abcWatchAdvanced">' +
         '<summary><span class="adv-fold-label" data-i18n="路径与运行规则">路径与运行规则</span>' +
-        '<span class="adv-fold-hint" data-i18n="递归/隐藏/Glob/并发/通知等，大多数用户无需设置">递归/隐藏/Glob/并发/通知等，大多数用户无需设置</span>' +
+        '<span class="adv-fold-hint" data-i18n="Glob/并发/通知等，大多数用户无需设置">Glob/并发/通知等，大多数用户无需设置</span>' +
         '<span class="adv-fold-arrow">▾</span></summary><div class="adv-fold-body">' +
         '<div class="abc-grid">' +
-        '<div class="form-row"><label>递归子目录</label><div class="abc-checks"><label><input id="abc_w_recursive" type="checkbox" checked> 开启</label></div></div>' +
-        '<div class="form-row"><label>忽略隐藏文件</label><div class="abc-checks"><label><input id="abc_w_hidden" type="checkbox" checked> 忽略</label></div></div>' +
         '<div class="form-row"><label>并发/排队上限</label><input id="abc_w_queue" type="number" min="1" max="64"></div>' +
         '</div>' +
         '<div class="form-row"><label>包含 Glob（每行一条）</label><textarea id="abc_w_include" placeholder="**/*.log" style="min-height:60px"></textarea></div>' +
@@ -696,10 +704,10 @@
     wrapTabs();
     wrapBark();
     wrapRefreshI18n();
-    // 折叠条由本层在 DOMContentLoaded 之后注入，晚于主脚本的首次 applyI18n；
-    // 这里只对我新增的标题/提示元素补一次翻译，确保英文环境首次加载即正确。
+    // 折叠条与常用项由本层在 DOMContentLoaded 之后注入，晚于主脚本的首次 applyI18n；
+    // 这里只对我新增的标题/提示/常用项元素补一次翻译，确保英文环境首次加载即正确。
     if (window.t) {
-      document.querySelectorAll('.adv-fold-label, .adv-fold-hint').forEach(function (el) {
+      document.querySelectorAll('.adv-fold-label, .adv-fold-hint, #watchCommonScope [data-i18n]').forEach(function (el) {
         el.textContent = window.t(el.getAttribute('data-i18n') || el.textContent);
       });
     }

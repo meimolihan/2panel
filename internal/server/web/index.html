@@ -3585,7 +3585,12 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   "高级过滤": "Advanced filters",
   "稳定等待/文件大小过滤，大多数用户无需设置": "Settle delay / file size filters - optional for most users",
   "路径与运行规则": "Path & runtime rules",
-  "递归/隐藏/Glob/并发/通知等，大多数用户无需设置": "Recursive / hidden / Glob / concurrency / notifications - optional for most users"
+  "递归/隐藏/Glob/并发/通知等，大多数用户无需设置": "Recursive / hidden / Glob / concurrency / notifications - optional for most users",
+  "Glob/并发/通知等，大多数用户无需设置": "Glob / concurrency / notifications - optional for most users",
+  "递归子目录": "Include subdirectories",
+  "忽略隐藏文件": "Ignore hidden files",
+  "开启": "On",
+  "忽略": "Ignore"
 };
   var LANG = 'zh-CN';
   try { var v = localStorage.getItem('lang'); if (v === 'en-US' || v === 'zh-CN') LANG = v; } catch (e) {}
@@ -4208,6 +4213,7 @@ echo 'hello 2panel'"></textarea>
         <input type="text" id="wf_paths" placeholder="目录或文件，多个用逗号分隔，如 /data/conf" data-i18n-ph="目录或文件，多个用逗号分隔，如 /data/conf">
         <div class="hint" data-i18n="监控目录或文件的变化；多个路径用逗号分隔，如 /etc/nginx/nginx.conf, /data/conf。">监控目录或文件的变化；多个路径用逗号分隔，如 /etc/nginx/nginx.conf, /data/conf。</div>
       </div>
+      <div id="watchCommonScope"></div>
       <div class="tabs" id="watchModeTabs">
         <button type="button" class="tab active" data-pane="status" onclick="switchWatchPane('status')" data-i18n="状态监控">状态监控</button>
         <button type="button" class="tab" data-pane="capacity" onclick="switchWatchPane('capacity')" data-i18n="容量监控">容量监控</button>
