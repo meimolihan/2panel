@@ -1,9 +1,9 @@
-版本更新检查改为加速镜像优先，修复国内网络有时检查不到更新的问题；新增 releases/latest 重定向检查路径，覆盖下载型镜像。
+移动端界面适配优化（标签栏溢出、输入框宽度、触摸热区）；新增任务/脚本/监控三大编辑页采用渐进披露布局，高级字段折叠收纳；新增监控的递归子目录与忽略隐藏文件提升为常用项。
 
 docker pull mobufan/2panel:latest
 
 ```bash
-docker pull mobufan/2panel:v1.4.1
+docker pull mobufan/2panel:v1.4.2
 ```
 
 ```bash
@@ -11,7 +11,7 @@ docker pull ghcr.io/meimolihan/2panel:latest
 ```
 
 ```bash
-docker pull ghcr.io/meimolihan/2panel:v1.4.1
+docker pull ghcr.io/meimolihan/2panel:v1.4.2
 ```
 
 ## 二进制安装
