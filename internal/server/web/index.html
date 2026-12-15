@@ -3123,6 +3123,39 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   html, body { overflow-x: hidden; }
   .container, .tabs, .toolbar { max-width: 100%; box-sizing: border-box; }
 }
+
+/* ======================================================================
+   编辑页「高级选项」渐进披露折叠层（追加层 O · 只改展示，不动业务逻辑）
+   ----------------------------------------------------------------------
+   三个编辑弹窗（任务/脚本/监控）的 enhance.js 注入字段全部平铺，导致首屏
+   过长。本层把注入的高级字段收进原生 <details>，默认收起；字段 DOM 与 id
+   全部保留，collect/fill 逻辑按 id 取值不受影响，展开即可照常读写。
+   ====================================================================== */
+.adv-fold {
+  margin-top: 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: rgba(127, 140, 160, .035);
+  overflow: hidden;
+}
+.adv-fold > summary {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; cursor: pointer; list-style: none;
+  -webkit-user-select: none; user-select: none;
+  transition: background .18s ease;
+}
+.adv-fold > summary::-webkit-details-marker { display: none; }
+.adv-fold > summary:hover { background: rgba(127, 140, 160, .07); }
+.adv-fold .adv-fold-label { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); white-space: nowrap; }
+.adv-fold .adv-fold-hint { font-size: 11px; color: var(--text-tertiary); line-height: 1.4; flex: 1; min-width: 0; }
+.adv-fold .adv-fold-arrow { font-size: 11px; color: var(--text-tertiary); flex: none; transition: transform .2s ease; }
+.adv-fold[open] > summary .adv-fold-arrow { transform: rotate(180deg); }
+.adv-fold > .adv-fold-body { padding: 2px 12px 12px; border-top: 1px solid var(--border-soft); }
+.adv-fold > .adv-fold-body .abc-section:first-child { margin-top: 12px; }
+@media (max-width: 600px) {
+  .adv-fold .adv-fold-hint { display: none; }
+  .adv-fold .adv-fold-label { font-size: 13px; }
+}
 </style>
 
 <script>
@@ -3545,7 +3578,14 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   "执行中心加载失败：": "Failed to load Execution Center: ",
   "已停止": "Stopped",
   "已触发重跑": "Rerun triggered",
-  "没有匹配日志": "No matching logs"
+  "没有匹配日志": "No matching logs",
+  "高级选项": "Advanced options",
+  "重试/并发/依赖/HTTP/通知等，大多数用户无需设置": "Retry / concurrency / dependency / HTTP / notifications - optional for most users",
+  "参数/环境变量/执行器/通知等，大多数用户无需设置": "Params / env vars / executor / notifications - optional for most users",
+  "高级过滤": "Advanced filters",
+  "稳定等待/文件大小过滤，大多数用户无需设置": "Settle delay / file size filters - optional for most users",
+  "路径与运行规则": "Path & runtime rules",
+  "递归/隐藏/Glob/并发/通知等，大多数用户无需设置": "Recursive / hidden / Glob / concurrency / notifications - optional for most users"
 };
   var LANG = 'zh-CN';
   try { var v = localStorage.getItem('lang'); if (v === 'en-US' || v === 'zh-CN') LANG = v; } catch (e) {}

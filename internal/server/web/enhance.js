@@ -59,7 +59,11 @@
     var host = q('editMask');
     if (!host) return;
     var anchor = host.querySelector('.form-row .hint');
-    var block = h('<div id="abcJobAdvanced">' +
+    var block = h('<details class="adv-fold" id="abcJobAdvanced">' +
+      '<summary><span class="adv-fold-label" data-i18n="高级选项">高级选项</span>' +
+      '<span class="adv-fold-hint" data-i18n="重试/并发/依赖/HTTP/通知等，大多数用户无需设置">重试/并发/依赖/HTTP/通知等，大多数用户无需设置</span>' +
+      '<span class="adv-fold-arrow">▾</span></summary>' +
+      '<div class="adv-fold-body">' +
       '<div class="abc-section">执行策略（A）</div>' +
       '<div class="abc-grid">' +
       '<div class="form-row"><label>失败重试次数</label><input id="abc_retryTimes" type="number" min="0" max="10"></div>' +
@@ -100,7 +104,7 @@
       '<div class="form-row"><label>通知渠道 ID</label><input id="abc_notifyChannels" placeholder="留空=全部渠道，可用逗号分隔"></div>' +
       '</div>' +
       '<div class="abc-mini">重试会生成独立执行记录和独立日志；依赖任务 ID 可在列表“任务名称”旁查看。</div>' +
-      '</div>');
+      '</div></details>');
     if (anchor && anchor.parentElement) {
       anchor.parentElement.appendChild(block);
     } else {
@@ -119,11 +123,15 @@
     if (!host) return;
     var statusPane = q('watchPaneStatus');
     if (statusPane) {
-      statusPane.appendChild(h('<div class="abc-grid">' +
+      statusPane.appendChild(h('<details class="adv-fold" id="abcWatchFilterFold">' +
+        '<summary><span class="adv-fold-label" data-i18n="高级过滤">高级过滤</span>' +
+        '<span class="adv-fold-hint" data-i18n="稳定等待/文件大小过滤，大多数用户无需设置">稳定等待/文件大小过滤，大多数用户无需设置</span>' +
+        '<span class="adv-fold-arrow">▾</span></summary><div class="adv-fold-body">' +
+        '<div class="abc-grid">' +
         '<div class="form-row"><label>稳定等待（秒）</label><input id="abc_w_stable" type="number" min="0" max="120"></div>' +
         '<div class="form-row"><label>最小文件（字节）</label><input id="abc_w_min" type="number" min="0"></div>' +
         '<div class="form-row"><label>最大文件（字节）</label><input id="abc_w_max" type="number" min="0"></div>' +
-        '</div>'));
+        '</div></div></details>'));
     }
     var capPane = q('watchPaneCapacity');
     if (capPane) {
@@ -138,8 +146,10 @@
     }
     var ruleBox = q('watchRuleAdvanced');
     if (ruleBox) {
-      ruleBox.appendChild(h('<div id="abcWatchAdvanced">' +
-        '<div class="abc-section">路径与运行规则</div>' +
+      ruleBox.appendChild(h('<details class="adv-fold" id="abcWatchAdvanced">' +
+        '<summary><span class="adv-fold-label" data-i18n="路径与运行规则">路径与运行规则</span>' +
+        '<span class="adv-fold-hint" data-i18n="递归/隐藏/Glob/并发/通知等，大多数用户无需设置">递归/隐藏/Glob/并发/通知等，大多数用户无需设置</span>' +
+        '<span class="adv-fold-arrow">▾</span></summary><div class="adv-fold-body">' +
         '<div class="abc-grid">' +
         '<div class="form-row"><label>递归子目录</label><div class="abc-checks"><label><input id="abc_w_recursive" type="checkbox" checked> 开启</label></div></div>' +
         '<div class="form-row"><label>忽略隐藏文件</label><div class="abc-checks"><label><input id="abc_w_hidden" type="checkbox" checked> 忽略</label></div></div>' +
@@ -149,7 +159,7 @@
         '<div class="form-row"><label>排除 Glob（每行一条）</label><textarea id="abc_w_exclude" placeholder="*.tmp / **/.git/**" style="min-height:60px"></textarea></div>' +
         '<div class="abc-grid"><div class="form-row"><label>通知事件</label><input id="abc_w_notify" placeholder="success,failure,retry,recovery"></div>' +
         '<div class="form-row"><label>通知渠道 ID</label><input id="abc_w_channels" placeholder="留空=全部"></div></div>' +
-        '</div>'));
+        '</div></details>'));
     }
   }
 
@@ -157,7 +167,10 @@
     if (q('abcScriptAdvanced')) return;
     var host = q('scriptMask');
     if (!host) return;
-    var block = h('<div id="abcScriptAdvanced">' +
+    var block = h('<details class="adv-fold" id="abcScriptAdvanced">' +
+      '<summary><span class="adv-fold-label" data-i18n="高级选项">高级选项</span>' +
+      '<span class="adv-fold-hint" data-i18n="参数/环境变量/执行器/通知等，大多数用户无需设置">参数/环境变量/执行器/通知等，大多数用户无需设置</span>' +
+      '<span class="adv-fold-arrow">▾</span></summary><div class="adv-fold-body">' +
       '<div class="abc-section">参数、环境与版本（B）</div>' +
       '<div class="form-row"><label>参数定义 JSON</label><textarea id="abc_s_params" style="min-height:86px" placeholder=\'[{"key":"target","label":"目标","type":"text","required":true,"default":"/data"}]\'></textarea></div>' +
       '<div class="form-row"><label>环境变量 JSON（值可为密文，密码型自动加密）</label><textarea id="abc_s_env" style="min-height:70px" placeholder=\'{"API_TOKEN":"***"}\'></textarea></div>' +
@@ -170,7 +183,7 @@
       '<div class="abc-grid"><div class="form-row"><label>通知事件</label><input id="abc_s_notify" placeholder="success,failure,retry,recovery"></div>' +
       '<div class="form-row"><label>通知渠道 ID</label><input id="abc_s_channels" placeholder="留空=全部"></div></div>' +
       '<div class="abc-checks"><button type="button" class="btn small" id="abc_s_versions">版本历史 / Diff / 回滚</button></div>' +
-      '</div>');
+      '</div></details>');
     host.querySelector('.modal-body').appendChild(block);
     q('abc_s_versions').addEventListener('click', function () { openScriptVersions(); });
   }
@@ -683,6 +696,13 @@
     wrapTabs();
     wrapBark();
     wrapRefreshI18n();
+    // 折叠条由本层在 DOMContentLoaded 之后注入，晚于主脚本的首次 applyI18n；
+    // 这里只对我新增的标题/提示元素补一次翻译，确保英文环境首次加载即正确。
+    if (window.t) {
+      document.querySelectorAll('.adv-fold-label, .adv-fold-hint').forEach(function (el) {
+        el.textContent = window.t(el.getAttribute('data-i18n') || el.textContent);
+      });
+    }
   }
 
   if (document.readyState === 'loading') {
