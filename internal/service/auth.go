@@ -23,7 +23,10 @@ var (
 	settingRepo repo.SettingRepo
 
 	tokenMutex sync.RWMutex
-	tokens     = make(map[string]time.Time)
+	// tokens maps the SHA-256 digest of a session token to its expiry.
+	// The raw token is never stored: only its digest, so a leaked database
+	// row cannot be replayed as a live session.
+	tokens = make(map[string]time.Time)
 )
 
 const (
@@ -31,6 +34,11 @@ const (
 	SettingUserName        = "UserName"
 	SettingPassword        = "Password"
 	SettingDefaultPassword = "DefaultPassword"
+
+	// SettingTokenPrefix namespaces persisted session tokens inside the
+	// settings table. Each row's key is "<prefix><sha256(token)>" and its
+	// value is the expiry timestamp (RFC3339).
+	SettingTokenPrefix = "AuthToken:"
 
 	defaultUserName = "admin"
 	tokenTTL        = 24 * time.Hour
@@ -48,7 +56,16 @@ var authService AuthService
 
 // InitAuth initializes the admin account with a random default password on
 // first launch, mirroring the behavior of 1Panel's install-time password.
+//
+// It also restores previously persisted sessions and starts the background
+// token sweeper on every launch — including existing installations, where the
+// account is already initialized.
 func InitAuth() {
+	// Restore live sessions and start the sweeper regardless of whether this
+	// is a first run: a restart must not invalidate logged-in browsers.
+	restoreTokens()
+	StartTokenSweeper()
+
 	initialized, err := authService.Initialized()
 	if err != nil || initialized {
 		return
@@ -77,7 +94,6 @@ func InitAuth() {
 	}
 	log.Printf("admin account initialized, default password: %s (please change it after first login)", pwd)
 	fmt.Printf("  %s\n", console.Paint("⚠ 默认密码 "+pwd+"，首次登录后请立即修改。", console.StyleYellow))
-	startTokenSweeper()
 }
 
 func (u *AuthService) Initialized() (bool, error) {
@@ -130,35 +146,117 @@ func (u *AuthService) Login(req dto.Login, remoteAddr string) (dto.LoginInfo, er
 	if err != nil {
 		return dto.LoginInfo{}, err
 	}
+	expire := time.Now().Add(tokenTTL)
 	tokenMutex.Lock()
-	tokens[token] = time.Now().Add(tokenTTL)
+	tokens[tokenDigest(token)] = expire
 	tokenMutex.Unlock()
+	// Persist so the session survives a service restart. Failure here is not
+	// fatal: the in-memory session still works for this process lifetime.
+	if err := persistToken(token, expire); err != nil {
+		log.Printf("persist session token failed: %v", err)
+	}
 	return dto.LoginInfo{Token: token, Name: name}, nil
 }
 
+// ---------------------------------------------------------------------------
+// 会话 token：内存热缓存 + SQLite 持久层
+//
+// token 本身只存在于客户端（httpOnly cookie），服务端仅保存其 SHA-256
+// 摘要与过期时间，因此数据库泄露也无法直接劫持会话。持久化的目的是让
+// 服务重启（升级、手动重启、崩溃恢复）后已登录会话继续可用，而不是让
+// 所有在线用户被强制登出。
+// ---------------------------------------------------------------------------
+
+// tokenDigest returns the storage key for a raw token.
+func tokenDigest(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// persistToken stores the token digest and its expiry in the settings table.
+func persistToken(token string, expire time.Time) error {
+	return settingRepo.Set(SettingTokenPrefix+tokenDigest(token), expire.UTC().Format(time.RFC3339))
+}
+
+// removePersistedToken drops the persisted row for a token.
+func removePersistedToken(token string) {
+	_ = settingRepo.Delete(SettingTokenPrefix + tokenDigest(token))
+}
+
+// restoreTokens reloads persisted sessions on startup so that a restart does
+// not invalidate every logged-in browser. Expired rows are pruned.
+func restoreTokens() {
+	rows, err := settingRepo.ListByPrefix(SettingTokenPrefix)
+	if err != nil {
+		log.Printf("restore session tokens failed: %v", err)
+		return
+	}
+	now := time.Now()
+	restored, pruned := 0, 0
+	tokenMutex.Lock()
+	for _, row := range rows {
+		digest := strings.TrimPrefix(row.Key, SettingTokenPrefix)
+		if digest == "" {
+			continue
+		}
+		expire, perr := time.Parse(time.RFC3339, row.Value)
+		if perr != nil {
+			pruned++
+			continue
+		}
+		if now.After(expire) {
+			pruned++
+			continue
+		}
+		tokens[digest] = expire
+		restored++
+	}
+	tokenMutex.Unlock()
+	if pruned > 0 {
+		_ = settingRepo.DeletePrefix(SettingTokenPrefix)
+		// Re-persist only the live rows so the table holds no stale digests.
+		tokenMutex.RLock()
+		for digest, expire := range tokens {
+			_ = settingRepo.Set(SettingTokenPrefix+digest, expire.UTC().Format(time.RFC3339))
+		}
+		tokenMutex.RUnlock()
+	}
+	if restored > 0 {
+		log.Printf("restored %d active session(s) from previous run", restored)
+	}
+}
+
+// VerifyToken reports whether the token is a live session.
 func (u *AuthService) VerifyToken(token string) bool {
 	if len(token) == 0 {
 		return false
 	}
+	digest := tokenDigest(token)
 	tokenMutex.RLock()
-	expire, ok := tokens[token]
+	expire, ok := tokens[digest]
 	tokenMutex.RUnlock()
 	if !ok {
 		return false
 	}
 	if time.Now().After(expire) {
 		tokenMutex.Lock()
-		delete(tokens, token)
+		delete(tokens, digest)
 		tokenMutex.Unlock()
+		removePersistedToken(token)
 		return false
 	}
 	return true
 }
 
+// Logout invalidates the session on both the cache and the persistent store.
 func (u *AuthService) Logout(token string) {
+	if len(token) == 0 {
+		return
+	}
 	tokenMutex.Lock()
-	delete(tokens, token)
+	delete(tokens, tokenDigest(token))
 	tokenMutex.Unlock()
+	removePersistedToken(token)
 }
 
 func (u *AuthService) ChangePassword(req dto.ChangePassword) error {
@@ -266,12 +364,17 @@ func clearLoginFailures(ip string) {
 }
 
 // ---------------------------------------------------------------------------
-// token 定期清理：过期 token 只会在验签时被懒删除，这里兜底防止 map 无限增长。
+// token 定期清理：过期 token 只会在验签时被懒删除，这里兜底防止 map 无限增长，
+// 同时清掉持久层里的过期行，避免 settings 表无限膨胀。
 // ---------------------------------------------------------------------------
 
 var sweepOnce sync.Once
 
-func startTokenSweeper() {
+// StartTokenSweeper launches the background cleanup loop. It is safe to call
+// multiple times; only the first call starts the goroutine. It must be called
+// on every startup (not only on first-run initialization), otherwise expired
+// sessions are never proactively reclaimed on an existing installation.
+func StartTokenSweeper() {
 	sweepOnce.Do(func() {
 		go func() {
 			ticker := time.NewTicker(10 * time.Minute)
@@ -285,12 +388,18 @@ func startTokenSweeper() {
 
 func sweepExpiredTokens() {
 	now := time.Now()
+	var expired []string
 	tokenMutex.Lock()
-	defer tokenMutex.Unlock()
-	for token, expire := range tokens {
+	for digest, expire := range tokens {
 		if now.After(expire) {
-			delete(tokens, token)
+			delete(tokens, digest)
+			expired = append(expired, digest)
 		}
+	}
+	tokenMutex.Unlock()
+	// Drop the matching persisted rows so the table does not grow forever.
+	for _, digest := range expired {
+		_ = settingRepo.Delete(SettingTokenPrefix + digest)
 	}
 }
 

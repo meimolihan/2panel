@@ -46,6 +46,13 @@ func New() http.Handler {
 		mux.HandleFunc("POST /api/auth/change-password", handler.AuthMiddleware(authApi.ChangePassword))
 		mux.HandleFunc("POST /api/auth/me", handler.AuthMiddleware(authApi.Me))
 		mux.HandleFunc("POST /api/auth/backup", handler.AuthMiddleware(authApi.Backup))
+		// GET variant: a plain navigation lets the browser stream the zip
+		// straight from the server. The frontend previously fetched the body
+		// and re-wrapped it in a blob: URL, which browsers flag as an
+		// insecure-context download on plain HTTP deployments.
+		mux.HandleFunc("GET /api/auth/backup", handler.AuthMiddleware(authApi.Backup))
+		// HEAD probes backup availability without transferring the archive.
+		mux.HandleFunc("HEAD /api/auth/backup", handler.AuthMiddleware(authApi.Backup))
 		mux.HandleFunc("POST /api/auth/restore", handler.AuthMiddleware(authApi.Restore))
 
 		mux.HandleFunc("POST "+cronjobs, handler.AuthMiddleware(cronApi.Create))
@@ -63,6 +70,9 @@ func New() http.Handler {
 		mux.HandleFunc("POST "+cronjobs+"/records/log/tail", handler.AuthMiddleware(cronApi.RecordLogTail))
 		mux.HandleFunc("POST "+cronjobs+"/records/clear", handler.AuthMiddleware(cronApi.ClearRecords))
 		mux.HandleFunc("POST "+cronjobs+"/export", handler.AuthMiddleware(cronApi.Export))
+		// Native file download for the exported cronjob list.
+		mux.HandleFunc("GET "+cronjobs+"/export/download", handler.AuthMiddleware(cronApi.ExportDownload))
+		mux.HandleFunc("HEAD "+cronjobs+"/export/download", handler.AuthMiddleware(cronApi.ExportDownload))
 		mux.HandleFunc("POST "+cronjobs+"/import", handler.AuthMiddleware(cronApi.Import))
 		mux.HandleFunc("POST "+cronjobs+"/script/options", handler.AuthMiddleware(cronApi.ScriptOptions))
 

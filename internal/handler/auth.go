@@ -19,7 +19,11 @@ const tokenCookie = "2panel_token"
 type AuthApi struct{}
 
 func (a *AuthApi) Status(w http.ResponseWriter, r *http.Request) {
-	SuccessWithData(w, authService.Status())
+	status := authService.Status()
+	// Report whether this request already carries a live session so the
+	// frontend can restore the app state without a failing probe.
+	status.Authenticated = authService.VerifyToken(tokenFromRequest(r))
+	SuccessWithData(w, status)
 }
 
 func (a *AuthApi) Login(w http.ResponseWriter, r *http.Request) {
@@ -77,6 +81,9 @@ func (a *AuthApi) ChangePassword(w http.ResponseWriter, r *http.Request) {
 // Backup streams a zip of the whole data directory (db + log + task) for
 // download. Must be authenticated. The database is snapshotted first so the
 // archive is consistent even while cron jobs are writing.
+//
+// A HEAD request is answered with the same headers but no body, letting the
+// frontend probe availability without transferring the archive.
 func (a *AuthApi) Backup(w http.ResponseWriter, r *http.Request) {
 	snap, err := service.PrepareBackupSnapshot()
 	if err != nil {
@@ -88,6 +95,10 @@ func (a *AuthApi) Backup(w http.ResponseWriter, r *http.Request) {
 	stamp := time.Now().Format("20060102-150405")
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=2panel-backup-%s.zip", stamp))
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	if err := service.WriteBackupZip(w, snap); err != nil {
 		// headers are already sent; abort the stream
 		log.Printf("backup stream failed: %v", err)

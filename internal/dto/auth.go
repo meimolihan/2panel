@@ -20,4 +20,9 @@ type AuthStatus struct {
 	HasDefaultPasswd bool   `json:"hasDefaultPasswd"`
 	DefaultPassword  string `json:"defaultPassword,omitempty"`
 	UserName         string `json:"userName"`
+	// Authenticated reports whether the current request carries a live
+	// session. It lets the frontend probe the session through this
+	// unauthenticated endpoint instead of hitting a protected one and
+	// producing a 401 in the console on every cold start.
+	Authenticated bool `json:"authenticated"`
 }

@@ -2,8 +2,10 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/2panel-dev/2panel/internal/dto"
 	"github.com/2panel-dev/2panel/internal/service"
@@ -218,6 +220,43 @@ func (a *CronjobApi) Export(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	SuccessWithData(w, items)
+}
+
+// ExportDownload streams the exported cronjobs as a JSON file attachment.
+// Serving the file directly lets the browser download it natively; building
+// the payload on the client and wrapping it in a blob: URL is reported as an
+// insecure-context download on plain HTTP deployments.
+//
+// When there is nothing to export the response is 404 with a JSON message so
+// the frontend can tell the user instead of handing them an empty file.
+func (a *CronjobApi) ExportDownload(w http.ResponseWriter, r *http.Request) {
+	items, err := cronjobService.Export()
+	if err != nil {
+		InternalServer(w, err)
+		return
+	}
+	if len(items) == 0 {
+		writeJSON(w, http.StatusNotFound, map[string]interface{}{
+			"code": http.StatusNotFound,
+			"msg":  "暂无任务可导出",
+		})
+		return
+	}
+	payload, err := json.MarshalIndent(items, "", "  ")
+	if err != nil {
+		InternalServer(w, err)
+		return
+	}
+	stamp := time.Now().Format("20060102-150405")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=2panel-cronjobs-%s.json", stamp))
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodHead {
+		return
+	}
+	if _, err := w.Write(payload); err != nil {
+		log.Printf("cronjob export stream failed: %v", err)
+	}
 }
 
 func (a *CronjobApi) Import(w http.ResponseWriter, r *http.Request) {

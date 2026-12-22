@@ -4933,15 +4933,23 @@ function toggleSpecMode() {
   }
 }
 
+/* ---------- 请求封装 ---------- */
+// 401 只处理一次：并发请求同时失效时避免重复跳登录页、重复拉取默认密码。
+let authExpiredHandled = false;
 async function request(url, method, body) {
   const opts = { method, headers: { 'Content-Type': 'application/json' } };
   if (body !== undefined) opts.body = JSON.stringify(body);
   const resp = await fetch(url, opts);
-  const data = await resp.json();
+  let data = null;
+  try { data = await resp.json(); } catch (e) { data = null; }
   if (resp.status === 401) {
-    showLogin();
-    throw new Error(data.msg || t("未登录或登录已过期"));
+    if (!authExpiredHandled) {
+      authExpiredHandled = true;
+      showLogin();
+    }
+    throw new Error((data && data.msg) || t("未登录或登录已过期"));
   }
+  if (!data) throw new Error(t("请求失败"));
   if (data.code !== 0) throw new Error(data.msg || t("请求失败"));
   return data.data;
 }
@@ -5816,18 +5824,22 @@ function switchTab(tab) {
 
 async function exportCronjobs() {
   try {
-    const items = await request(API + '/export', 'POST', {});
-    if (!items || !items.length) return toast(t("暂无任务可导出"), 'error');
-    const d = new Date();
-    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-    const blob = new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `2panel-cronjobs-${stamp}.json`;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-    toast(`已导出 ${items.length} 个任务`, 'success');
+    // 先用 HEAD 校验可用性，再由服务端直出文件，避免前端 blob: URL 在
+    // HTTP 部署下触发浏览器的 insecure connection 警告。
+    const probe = await fetch(API + '/export/download', { method: 'HEAD' });
+    if (probe.status === 401) { showLogin(); throw new Error(t("未登录或登录已过期")); }
+    if (probe.status === 404) return toast(t("暂无任务可导出"), 'error');
+    if (!probe.ok) {
+      let msg = t("导出失败");
+      try { const j = await probe.json(); msg = j.msg || msg; } catch (e) {}
+      throw new Error(msg);
+    }
+    const frame = document.createElement('iframe');
+    frame.style.display = 'none';
+    frame.src = API + '/export/download';
+    document.body.appendChild(frame);
+    setTimeout(() => { frame.remove(); }, 30000);
+    toast(t("任务已导出"), 'success');
   } catch (e) { toast(e.message, 'error'); }
 }
 
@@ -6879,25 +6891,23 @@ async function doBackup() {
   const btn = document.getElementById('backupBtn');
   btn.disabled = true;
   try {
-    const resp = await fetch(AUTH_API + '/backup', {
-      method: 'POST'
-    });
-    if (resp.status === 401) { showLogin(); throw new Error(t("未登录或登录已过期")); }
-    if (!resp.ok) {
+    // 先用 HEAD 轻量校验登录态与服务可用性（不传输 zip 体积），
+    // 避免下载失败时把错误页当 zip 存到本地。
+    const probe = await fetch(AUTH_API + '/backup', { method: 'HEAD' });
+    if (probe.status === 401) { showLogin(); throw new Error(t("未登录或登录已过期")); }
+    if (!probe.ok) {
       let msg = t("备份失败");
-      try { const j = await resp.json(); msg = j.msg || msg; } catch (e) {}
+      try { const j = await probe.json(); msg = j.msg || msg; } catch (e) {}
       throw new Error(msg);
     }
-    const blob = await resp.blob();
-    const d = new Date();
-    const pad = n => String(n).padStart(2, '0');
-    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `2panel-backup-${stamp}.zip`;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    // 服务端已带 Content-Disposition: attachment，用隐藏 iframe 触发原生
+    // 下载即可。不再走 fetch + blob: URL，避免 HTTP 部署下浏览器报
+    // "loaded over an insecure connection"。
+    const frame = document.createElement('iframe');
+    frame.style.display = 'none';
+    frame.src = AUTH_API + '/backup';
+    document.body.appendChild(frame);
+    setTimeout(() => { frame.remove(); }, 30000);
     toast(t("备份已下载"), 'success');
   } catch (e) { toast(e.message, 'error'); }
   btn.disabled = false;
@@ -6946,7 +6956,6 @@ function showLogin() {
   document.getElementById('loginBtn').classList.remove('loading');
   refreshDefaultPwd();
 }
-
 async function refreshDefaultPwd() {
   const box = document.getElementById('defaultPwdBox');
   box.style.display = 'none';
@@ -6961,6 +6970,8 @@ async function refreshDefaultPwd() {
 
 function enterApp() {
   document.documentElement.setAttribute('data-authed', '1');
+  // 新会话开始：解除 401 的单次处理守卫，后续会话过期可再次优雅降级。
+  authExpiredHandled = false;
   document.getElementById('userInfo').style.display = '';
   document.getElementById('userMenu').style.display = '';
   loadList(1);
@@ -7186,9 +7197,13 @@ try { document.getElementById('f_spec').addEventListener('input', e => calcNext(
 
 (function boot() {
   // Verify the session cookie server-side; a leftover token in localStorage
-  // is no longer trusted.
-  request(AUTH_API + '/me', 'POST', {})
-    .then(() => { enterApp(); refreshScriptOptions(); loadAccounts('f_user'); loadAccounts('wf_user'); })
+  // is no longer trusted. The probe uses the unauthenticated status endpoint
+  // so a cold start without a session does not log a 401 in the console.
+  request(AUTH_API + '/status', 'POST', {})
+    .then(st => {
+      if (!st || !st.authenticated) return;
+      enterApp(); refreshScriptOptions(); loadAccounts('f_user'); loadAccounts('wf_user');
+    })
     .catch(() => {});
   // 首屏至少展示 300ms，避免闪屏；随后淡出移除
   setTimeout(() => {
@@ -7455,7 +7470,12 @@ const ThemeSwitch = (function () {
     try {
       var p = new URLSearchParams(location.search);
       var tab = p.get('tab');
-      if (tab && typeof switchTab === 'function') { try { switchTab(tab); } catch (e) {} }
+      // 未登录时切 tab 会立刻拉取受保护接口，触发一批无意义的 401。
+      // 登录成功后 enterApp 会再次调用本函数补做。
+      if (tab && typeof switchTab === 'function'
+          && document.documentElement.getAttribute('data-authed') === '1') {
+        try { switchTab(tab); } catch (e) {}
+      }
       var q = p.get('q');
       if (q) {
         var inputs = document.querySelectorAll('.toolbar input[type=text]');
