@@ -19,7 +19,7 @@ import (
 )
 
 var (
-	version   = "v1.4.2"
+	version   = "v1.4.3"
 	build     = "dev"
 	buildTime = "unknown"
 )

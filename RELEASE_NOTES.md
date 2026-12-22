@@ -1,9 +1,9 @@
-移动端界面适配优化（标签栏溢出、输入框宽度、触摸热区）；新增任务/脚本/监控三大编辑页采用渐进披露布局，高级字段折叠收纳；新增监控的递归子目录与忽略隐藏文件提升为常用项。
+修复服务重启后会话 token 失效导致的批量 401，备份/任务导出改为服务端直出消除 HTTP 下 blob 不安全警告，并完善登录态降级
 
 docker pull mobufan/2panel:latest
 
 ```bash
-docker pull mobufan/2panel:v1.4.2
+docker pull mobufan/2panel:v1.4.3
 ```
 
 ```bash
@@ -11,7 +11,7 @@ docker pull ghcr.io/meimolihan/2panel:latest
 ```
 
 ```bash
-docker pull ghcr.io/meimolihan/2panel:v1.4.2
+docker pull ghcr.io/meimolihan/2panel:v1.4.3
 ```
 
 ## 二进制安装
