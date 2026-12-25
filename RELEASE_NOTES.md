@@ -1,9 +1,9 @@
-执行中心移除「今日平均耗时」统计卡，仅保留「今日成功率」，回到 4 卡一行布局（中英 i18n 同步）
+脚本仓库新增 4 张统计卡：脚本总数、分组数、累计执行、执行成功率（全量 total 口径，append-only 追加层 R，双主题与中英 i18n 同步）
 
 docker pull mobufan/2panel:latest
 
 ```bash
-docker pull mobufan/2panel:v1.4.6
+docker pull mobufan/2panel:v1.4.7
 ```
 
 ```bash
@@ -11,7 +11,7 @@ docker pull ghcr.io/meimolihan/2panel:latest
 ```
 
 ```bash
-docker pull ghcr.io/meimolihan/2panel:v1.4.6
+docker pull ghcr.io/meimolihan/2panel:v1.4.7
 ```
 
 ## 二进制安装
