@@ -49,7 +49,13 @@
       '.abc-version-add{color:var(--success)}',
       '.abc-version-del{color:var(--danger)}',
       '.abc-version-keep{color:var(--text-tertiary)}',
-      '.abc-code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;white-space:pre-wrap;background:var(--bg-code);border-radius:8px;padding:10px;max-height:320px;overflow:auto}'
+      '.abc-code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;white-space:pre-wrap;background:var(--bg-code);border-radius:8px;padding:10px;max-height:320px;overflow:auto}',
+      /* 追加层 Q · 执行中心 5 卡布局与成功率副文案（append-only，双主题共用） */
+      '#panelExec .stats{grid-template-columns:repeat(auto-fit,minmax(190px,1fr));align-items:stretch}',
+      '#panelExec .stat-card:last-child::before{background:linear-gradient(180deg,var(--fx-cyan),var(--fx-violet))}',
+      '#panelExec .stat-hint{font-size:11px;line-height:1.3;margin-top:3px;color:var(--fx-muted);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '@media (max-width:767px){#panelExec .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}',
+      '@media (max-width:767px){#panelExec .stats .stat-card:last-child{grid-column:1/-1}}'
     ].join('\n');
     document.head.appendChild(style);
   }
@@ -246,6 +252,8 @@
       '<div class="stat-card"><div><div class="stat-value" id="abc_run">-</div><div class="stat-label" data-i18n="运行中 / 排队">运行中 / 排队</div></div></div>' +
       '<div class="stat-card"><div><div class="stat-value" id="abc_today">-</div><div class="stat-label" data-i18n="今日成功 / 失败">今日成功 / 失败</div></div></div>' +
       '<div class="stat-card"><div><div class="stat-value" id="abc_p95">-</div><div class="stat-label" data-i18n="今日 P95 耗时">今日 P95 耗时</div></div></div>' +
+      '<div class="stat-card"><div><div class="stat-value" id="abc_rate">-</div><div class="stat-label" data-i18n="今日成功率">今日成功率</div><div class="stat-hint" id="abc_rateHint">-</div></div></div>' +
+      '<div class="stat-card"><div><div class="stat-value" id="abc_avg">-</div><div class="stat-label" data-i18n="今日平均耗时">今日平均耗时</div></div></div>' +
       '</div>' +
       '<div class="card"><div class="abc-section" style="margin-top:0" data-i18n="14 日趋势">14 日趋势</div><div class="abc-trend" id="abc_trend"></div>' +
       '<div class="toolbar" style="margin-top:24px">' +
@@ -607,7 +615,15 @@
       var stats = await window.request('/api/execution/stats', 'POST', {});
       q('abc_run').textContent = (stats.running || 0) + ' / ' + (stats.queued || 0);
       q('abc_today').textContent = (stats.todaySuccess || 0) + ' / ' + (stats.todayFailed || 0);
+      // 方案 A：今日成功率（由已有 todaySuccess / todayFailed 计算，无记录显示破折号）
+      var ok = stats.todaySuccess || 0, fail = stats.todayFailed || 0, total = ok + fail;
+      q('abc_rate').textContent = total > 0 ? Math.round(ok / total * 100) + '%' : '—';
+      q('abc_rateHint').textContent = total > 0 ? ok + ' / ' + total :
+        (typeof window.t === 'function' ? window.t('暂无执行记录') : '暂无执行记录');
       var trend = stats.trend || [];
+      // 方案 B：今日平均耗时（与 P95 同源同口径，含 interval>0 的成功与失败记录）
+      q('abc_avg').textContent = trend.length && trend[trend.length - 1].avgMs > 0
+        ? Math.round(trend[trend.length - 1].avgMs) + ' ms' : '—';
       if (trend.length) {
         q('abc_p95').textContent = Math.round(trend[trend.length - 1].p95Ms || 0) + ' ms';
         var max = Math.max.apply(null, trend.map(function (p) { return p.success + p.failed || 1; }));
