@@ -1,9 +1,9 @@
-修复服务重启后会话 token 失效导致的批量 401，备份/任务导出改为服务端直出消除 HTTP 下 blob 不安全警告，并完善登录态降级
+前端视觉打磨 10 项：顶栏独立悬浮胶囊、亮色光球收敛、空状态光环、行操作主次分层、高级选项折叠条强化、Logo 渐变描边环、页脚单行化、扫描线降噪与暗色表头提亮
 
 docker pull mobufan/2panel:latest
 
 ```bash
-docker pull mobufan/2panel:v1.4.3
+docker pull mobufan/2panel:v1.4.4
 ```
 
 ```bash
@@ -11,7 +11,7 @@ docker pull ghcr.io/meimolihan/2panel:latest
 ```
 
 ```bash
-docker pull ghcr.io/meimolihan/2panel:v1.4.3
+docker pull ghcr.io/meimolihan/2panel:v1.4.4
 ```
 
 ## 二进制安装
