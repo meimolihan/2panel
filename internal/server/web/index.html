@@ -3156,6 +3156,172 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   .adv-fold .adv-fold-hint { display: none; }
   .adv-fold .adv-fold-label { font-size: 13px; }
 }
+
+/* ======================================================================
+   追加层 P · 视觉打磨 10 项（2026-12-25，append-only，不动业务逻辑）
+   ----------------------------------------------------------------------
+   1 顶栏悬浮胶囊 · 2 第4张统计卡视觉节奏 · 3 亮色光球降饱和
+   4 空状态光环层次 · 5 行内操作按钮主次分层 · 6 高级选项折叠条权重
+   7 Logo 渐变描边 · 8 页脚单行紧凑 · 9 CRT 扫描线降强度 · 10 暗色表头边界
+   全部使用双主题变量，移动端规则独立收敛，不修改上方任何既有规则。
+   ====================================================================== */
+
+/* --- 1. 顶栏：由贴边半圆角横幅改为独立悬浮胶囊，与内容区同宽对齐 --- */
+:root[data-authed="1"] .header {
+  max-width: 1200px;
+  width: calc(100% - 32px);
+  margin: 12px auto 0;
+  height: 60px;
+  padding: 0 16px;
+  border-radius: 14px !important;
+  box-shadow: var(--fx-glow-v), 0 10px 30px -16px rgba(0, 0, 0, .42) !important;
+}
+:root[data-authed="1"] .header::after { left: 14px; right: 14px; }
+:root[data-authed="1"] .container { margin-top: 16px; }
+@media (max-width: 767px) {
+  :root[data-authed="1"] .header {
+    width: auto;
+    margin: 8px 12px 0;
+    height: 54px;
+    padding: 0 12px;
+    border-radius: 12px !important;
+  }
+  :root[data-authed="1"] .container { margin-top: 18px; }
+}
+
+/* --- 2. 第 4 张统计卡：统一数字字号/行高/对齐节奏，占位符用破折号 --- */
+.stats .stat-card:last-child .stat-value {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -.01em;
+  min-width: 2ch;
+  justify-content: flex-start;
+}
+
+/* --- 3. 亮色主题：降低三色光球与网格饱和度，避免染紫压过内容 --- */
+:root[data-theme="light"] { --fx-orb: .34; --fx-grid: rgba(124, 58, 237, .025); }
+:root[data-theme="light"] .fx-orb { filter: blur(64px); }
+
+/* --- 4. 空状态：渐变光环承托图标 + 主副标题层级 --- */
+.empty { position: relative; }
+.empty::before {
+  content: "";
+  position: absolute;
+  left: 50%; top: 56px;
+  transform: translateX(-50%);
+  width: 108px; height: 108px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(164, 104, 255, .17), rgba(45, 232, 255, .09) 52%, transparent 72%);
+  border: 1px solid var(--fx-line);
+  box-shadow: 0 0 36px -12px rgba(164, 104, 255, .34), inset 0 0 20px -8px rgba(45, 232, 255, .20);
+  pointer-events: none;
+}
+.empty-icon {
+  position: relative; z-index: 1;
+  width: 48px; height: 48px;
+  opacity: .9 !important;
+  color: var(--fx-violet) !important;
+}
+.empty > p {
+  position: relative; z-index: 1;
+  font-size: 14px; font-weight: 600;
+  color: var(--fx-text) !important;
+  margin-top: 4px;
+}
+.empty > .btn { position: relative; z-index: 1; }
+
+/* --- 5. 桌面端表格行操作组：主操作突出，次要操作幽灵态 hover 显形 --- */
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .card > table td[data-label="操作"] .op-group .btn:first-child {
+    border-color: rgba(45, 232, 255, .36) !important;
+    background-color: rgba(45, 232, 255, .10) !important;
+    color: var(--fx-cyan) !important;
+  }
+  .card > table td[data-label="操作"] .op-group .btn:not(.danger):not(:first-child) {
+    border-color: transparent !important;
+    background-color: transparent !important;
+    color: var(--fx-muted) !important;
+    box-shadow: none !important;
+  }
+  .card > table td[data-label="操作"] .op-group .btn:not(.danger):not(:first-child):hover {
+    border-color: var(--fx-cyan) !important;
+    background-color: rgba(45, 232, 255, .08) !important;
+    color: var(--fx-cyan) !important;
+  }
+  .card > table td[data-label="操作"] .op-group .btn.danger {
+    border-color: transparent !important;
+    background-color: transparent !important;
+    color: var(--fx-pink) !important;
+  }
+  .card > table td[data-label="操作"] .op-group .btn.danger:hover {
+    border-color: rgba(255, 61, 160, .42) !important;
+    background-color: rgba(255, 61, 160, .12) !important;
+    color: var(--fx-pink) !important;
+  }
+}
+
+/* --- 6. 高级选项折叠条：齿轮图标 + 强调标签 + 展开态高亮 --- */
+.adv-fold {
+  margin-top: 16px;
+  border-color: var(--fx-line);
+  background: rgba(164, 104, 255, .045);
+}
+.adv-fold > summary { padding: 11px 14px; gap: 10px; }
+.adv-fold > summary::before {
+  content: "⚙";
+  font-size: 13px; line-height: 1;
+  color: var(--fx-cyan);
+  flex: none;
+}
+.adv-fold > summary .adv-fold-label { color: var(--fx-cyan) !important; }
+.adv-fold > summary .adv-fold-arrow {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px;
+  border-radius: 6px;
+  border: 1px solid var(--fx-line);
+  background: var(--fx-panel2);
+}
+.adv-fold[open] > summary {
+  background: rgba(45, 232, 255, .07);
+  border-bottom: 1px solid var(--fx-line);
+}
+
+/* --- 7. Logo：三色渐变描边环，暗色下压低白底亮度，与品牌色呼应 --- */
+.header-logo, .login-logo {
+  box-sizing: border-box;
+  border: 2px solid transparent;
+  padding: 2px;
+  border-radius: 13px;
+  background: linear-gradient(var(--fx-panel), var(--fx-panel)) padding-box, var(--fx-grad) border-box;
+  box-shadow: 0 0 18px -6px rgba(164, 104, 255, .55), 0 0 12px -6px rgba(45, 232, 255, .40);
+}
+:root:not([data-theme="light"]) .header-logo { filter: brightness(.80) saturate(.92); }
+
+/* --- 8. 页脚：三行改单行紧凑横排 + 中点分隔 + 弱化视觉重量 --- */
+.footer {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
+  gap: 0 18px;
+  padding: 14px 24px 20px;
+  font-size: 11.5px; line-height: 1.6;
+  color: var(--fx-dim) !important;
+}
+.footer > div + div::before { content: "·"; margin-right: 18px; opacity: .55; }
+
+/* --- 9. CRT 扫描线：默认降强度，亮色更轻 --- */
+:root { --fx-scan: .035; }
+:root[data-theme="light"] { --fx-scan: .02; }
+
+/* --- 10. 暗色表头：轻微紫调底色 + 底描边，提升列扫描辨识 --- */
+:root:not([data-theme="light"]) .card > table th {
+  background-color: rgba(164, 104, 255, .06) !important;
+  border-bottom-color: var(--fx-line) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03);
+}
+@media (max-width: 600px) {
+  .footer { gap: 4px 12px; }
+  .footer > div + div::before { content: none; }
+}
 </style>
 
 <script>
@@ -5486,7 +5652,7 @@ async function loadStats() {
     if (done > 0) {
       animateCount(todayEl, s.todayRate || 0, '%');
     } else {
-      todayEl.textContent = t("暂无");
+      todayEl.textContent = "—";
       todayEl._count = 0;
     }
   } catch (e) {}
@@ -6536,7 +6702,7 @@ async function loadWatchStats() {
     if (done > 0) {
       animateCount(todayEl, s.todayRate || 0, '%');
     } else {
-      todayEl.textContent = t("暂无");
+      todayEl.textContent = "—";
       todayEl._count = 0;
     }
   } catch (e) {}
