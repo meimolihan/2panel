@@ -3322,6 +3322,21 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   .footer { gap: 4px 12px; }
   .footer > div + div::before { content: none; }
 }
+
+/* ======================================================================
+   追加层 R · 脚本仓库 4 卡统计（append-only，双主题共用，不改上方规则）
+   ====================================================================== */
+#panelScript .stat-hint {
+  display: block;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--fx-muted);
+  font-variant-numeric: tabular-nums;
+  margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 </style>
 
 <script>
@@ -3722,6 +3737,10 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   "运行中 / 排队": "Running / Queued",
   "今日成功 / 失败": "Success / Failed today",
   "今日 P95 耗时": "P95 duration today",
+  "脚本总数": "Total scripts",
+  "分组数": "Groups",
+  "累计执行": "Total runs",
+  "执行成功率": "Success rate",
   "14 日趋势": "14-day trend",
   "任务名 / 消息 / TaskID": "Task name / message / TaskID",
   "全部类型": "All types",
@@ -4115,6 +4134,37 @@ input::placeholder,textarea::placeholder{color:var(--fx-dim)!important}
   </div>
 
   <div id="panelScript" style="display:none">
+  <div class="stats">
+    <div class="stat-card">
+      <div class="stat-icon stat-icon-total"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></div>
+      <div>
+        <div class="stat-value" id="scriptStatTotalVal">-</div>
+        <div class="stat-label" data-i18n="脚本总数">脚本总数</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon stat-icon-enabled"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></div>
+      <div>
+        <div class="stat-value" id="scriptStatGroupsVal">-</div>
+        <div class="stat-label" data-i18n="分组数">分组数</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon stat-icon-running"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg></div>
+      <div>
+        <div class="stat-value" id="scriptStatRunsVal">-</div>
+        <div class="stat-label" data-i18n="累计执行">累计执行</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon stat-icon-today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 6l-9.5 9.5-5-5L1 18"/><polyline points="17 6 23 6 23 12"/></svg></div>
+      <div>
+        <div class="stat-value" id="scriptStatRateVal">-</div>
+        <div class="stat-label" data-i18n="执行成功率">执行成功率</div>
+        <div class="stat-hint" id="scriptStatRateHint"></div>
+      </div>
+    </div>
+  </div>
   <div class="card">
     <div class="toolbar">
       <div class="search-filter">
@@ -5982,6 +6032,7 @@ function switchTab(tab) {
   if (tab === 'script') {
     loadScriptGroupOptions();
     loadScriptList(currentScriptPage);
+    loadScriptStats();
   } else if (tab === 'watch') {
     loadWatchList(currentWatchPage);
     loadWatchStats();
@@ -6037,6 +6088,26 @@ async function importCronjobs(input) {
 }
 
 /* ---------- script library ---------- */
+
+/* ---------- 脚本仓库统计卡：全量总数口径，零后端改动 ---------- */
+async function loadScriptStats() {
+  try {
+    const [scriptInfo, groups, runAll, runOk, runFail] = await Promise.all([
+      request('/api/scripts/search', 'POST', { page: 1, pageSize: 1, info: '', groupID: 0 }),
+      request('/api/groups/search', 'POST', { type: 'script' }),
+      request('/api/scripts/run/records', 'POST', { page: 1, pageSize: 1, status: '' }),
+      request('/api/scripts/run/records', 'POST', { page: 1, pageSize: 1, status: 'success' }),
+      request('/api/scripts/run/records', 'POST', { page: 1, pageSize: 1, status: 'failed' })
+    ]);
+    const ok = Number(runOk.total) || 0, fail = Number(runFail.total) || 0;
+    const done = ok + fail;
+    document.getElementById('scriptStatTotalVal').textContent = Number(scriptInfo.total) || 0;
+    document.getElementById('scriptStatGroupsVal').textContent = (groups || []).length;
+    document.getElementById('scriptStatRunsVal').textContent = Number(runAll.total) || 0;
+    document.getElementById('scriptStatRateVal').textContent = done > 0 ? Math.round(ok / done * 100) + '%' : '—';
+    document.getElementById('scriptStatRateHint').textContent = done > 0 ? ok + ' / ' + done : t('暂无执行记录');
+  } catch (e) { /* 统计卡非主流程，失败时保留占位符 */ }
+}
 
 async function loadScriptList(page) {
   if (page < 1) return;
@@ -6152,6 +6223,7 @@ async function saveScript() {
     }
     closeScript();
     loadScriptList(currentScriptPage);
+    loadScriptStats();
     refreshScriptOptions();
   } catch (e) { toast(e.message, 'error'); }
   setBtnLoading('saveScriptBtn', false);
@@ -6161,7 +6233,7 @@ async function removeScript(id) {
   const ok = await showConfirmBox({ title: t("删除脚本"), message: t("确定要删除该脚本吗？引用它的计划任务执行时将找不到脚本。"), danger: true });
   if (!ok) return;
   request('/api/scripts/del', 'POST', { ids: [id] })
-    .then(() => { toast(t("脚本已删除"), 'success'); loadScriptList(currentScriptPage); refreshScriptOptions(); })
+    .then(() => { toast(t("脚本已删除"), 'success'); loadScriptList(currentScriptPage); loadScriptStats(); refreshScriptOptions(); })
     .catch(e => toast(e.message, 'error'));
 }
 
@@ -6259,6 +6331,7 @@ async function createScriptGroup() {
       toast(t("分组已创建"), 'success');
       loadScriptGroups();
       loadScriptGroupOptions();
+      loadScriptStats();
       renderScriptFormGroups();
     })
     .catch(e => toast(e.message, 'error'));
@@ -6316,6 +6389,7 @@ async function removeScriptGroup(id) {
       loadScriptGroups();
       loadScriptGroupOptions();
       loadScriptList(currentScriptPage);
+      loadScriptStats();
       renderScriptFormGroups();
     })
     .catch(e => toast(e.message, 'error'));
@@ -6370,6 +6444,7 @@ async function pollScriptRunLog() {
       clearInterval(scriptRunTimer);
       scriptRunTimer = null;
       document.getElementById('scriptRunStopBtn').style.display = 'none';
+      setTimeout(() => loadScriptStats(), 400);
     }
   } catch (e) { /* transient: keep polling */ }
 }
@@ -6411,6 +6486,7 @@ async function clearScriptRecords() {
     await request('/api/scripts/run/records/clear', 'POST', { id: 0 });
     toast(t("已清空脚本执行记录"), 'success');
     loadScriptRecords(1);
+    loadScriptStats();
   } catch (e) { toast(e.message, 'error'); }
 }
 
