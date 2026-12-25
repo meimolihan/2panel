@@ -1,9 +1,9 @@
-执行中心新增「今日成功率」与「今日平均耗时」两张统计卡，5 卡响应式布局与中英 i18n 同步
+执行中心移除「今日平均耗时」统计卡，仅保留「今日成功率」，回到 4 卡一行布局（中英 i18n 同步）
 
 docker pull mobufan/2panel:latest
 
 ```bash
-docker pull mobufan/2panel:v1.4.5
+docker pull mobufan/2panel:v1.4.6
 ```
 
 ```bash
@@ -11,7 +11,7 @@ docker pull ghcr.io/meimolihan/2panel:latest
 ```
 
 ```bash
-docker pull ghcr.io/meimolihan/2panel:v1.4.5
+docker pull ghcr.io/meimolihan/2panel:v1.4.6
 ```
 
 ## 二进制安装
