@@ -1,9 +1,9 @@
-前端视觉打磨 10 项：顶栏独立悬浮胶囊、亮色光球收敛、空状态光环、行操作主次分层、高级选项折叠条强化、Logo 渐变描边环、页脚单行化、扫描线降噪与暗色表头提亮
+执行中心新增「今日成功率」与「今日平均耗时」两张统计卡，5 卡响应式布局与中英 i18n 同步
 
 docker pull mobufan/2panel:latest
 
 ```bash
-docker pull mobufan/2panel:v1.4.4
+docker pull mobufan/2panel:v1.4.5
 ```
 
 ```bash
@@ -11,7 +11,7 @@ docker pull ghcr.io/meimolihan/2panel:latest
 ```
 
 ```bash
-docker pull ghcr.io/meimolihan/2panel:v1.4.4
+docker pull ghcr.io/meimolihan/2panel:v1.4.5
 ```
 
 ## 二进制安装
